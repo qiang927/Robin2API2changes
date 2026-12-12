@@ -57,7 +57,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "ROBIN_PAYLOAD_NOT_JSON", "malformed JSON request")
 		return
 	}
-	spec, validModel, disabledModel := s.resolveRequestedModel(req.Model)
+	spec, validModel, disabledModel, unavailableModel := s.resolveRequestedModel(req.Model)
 	if disabledModel {
 		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_MODEL_BLOCKED", "model is disabled in gateway rules: "+req.Model)
 		return
@@ -66,13 +66,17 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "ROBIN_MODEL_UNSUPPORTED", "unsupported model: "+req.Model)
 		return
 	}
+	if unavailableModel {
+		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_MODEL_UNAVAILABLE", "model is not available for the current account pool: "+req.Model)
+		return
+	}
 	if req.NativeYoutube && !s.Engine.Store.Settings().NativeYoutubeEnabled {
 		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_YOUTUBE_DISABLED", "native_youtube is disabled in gateway settings")
 		return
 	}
 
 	effort, _ := req.Reasoning["effort"].(string)
-	thinkLvl, err := engine.ResolveThinkingLevel(req.ThinkingLevel, effort)
+	thinkLvl, err := engine.ResolveThinkingLevelFor(spec, req.ThinkingLevel, effort)
 	if err != nil {
 		writeTurnError(w, err)
 		return

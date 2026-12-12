@@ -27,20 +27,23 @@ func TestModelTierRoutingAndDeepProEligibility(t *testing.T) {
 		Subscription: oauth.SubscriptionInfo{Source: "official", RPC: "GetUserStatus", Status: "ok", Tier: "ultra"},
 	}
 
-	if ModelRoutingAllowed(freeAcc, "gemini-neon") {
-		t.Fatal("free account must be excluded from gemini-neon")
+	if ModelRoutingAllowed(freeAcc, "gemini-neon") || ModelRoutingAllowed(freeAcc, "gemini-neon-high") {
+		t.Fatal("free account must be excluded from all gemini-neon variants")
 	}
-	if ModelRoutingAllowed(freeAcc, "gemini-carbon") {
-		t.Fatal("free account must be excluded from gemini-carbon")
+	if ModelRoutingAllowed(freeAcc, "gemini-carbon") || ModelRoutingAllowed(freeAcc, "gemini-carbon-high") {
+		t.Fatal("free account must be excluded from all gemini-carbon variants")
 	}
-	if ModelRoutingAllowed(plusAcc, "gemini-carbon") {
+	if ModelRoutingAllowed(plusAcc, "gemini-carbon-high") {
 		t.Fatal("plus account must be excluded from gemini-carbon")
 	}
-	if !ModelRoutingAllowed(proAcc, "gemini-carbon") {
-		t.Fatal("pro account must be eligible for gemini-carbon")
+	if ModelRoutingAllowed(proAcc, "gemini-carbon") || ModelRoutingAllowed(proAcc, "gemini-carbon-high") {
+		t.Fatal("pro account must be excluded from all gemini-carbon variants")
 	}
-	if !ModelRoutingAllowed(ultraAcc, "gemini-carbon") {
-		t.Fatal("ultra account must be eligible for gemini-carbon")
+	if !ModelRoutingAllowed(proAcc, "gemini-neon-high") {
+		t.Fatal("pro account must be eligible for gemini-neon")
+	}
+	if !ModelRoutingAllowed(ultraAcc, "gemini-carbon") || !ModelRoutingAllowed(ultraAcc, "gemini-carbon-high") {
+		t.Fatal("ultra account must be eligible for all gemini-carbon variants")
 	}
 }
 

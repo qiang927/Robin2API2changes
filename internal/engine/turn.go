@@ -37,37 +37,70 @@ const (
 
 // ModelSpec 定义对外在 /v1/models 与 MCP 中暴露的模型元数据。
 type ModelSpec struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	ModeCategory  int    `json:"mode_category"` // -1 表示自动路由模式
-	ContextWindow int    `json:"context_window"`
-	MaxTokens     int    `json:"max_tokens"`
-	Reasoning     bool   `json:"reasoning"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ModeCategory    int    `json:"mode_category"` // -1 表示自动路由模式
+	ContextWindow   int    `json:"context_window"`
+	MaxTokens       int    `json:"max_tokens"`
+	Reasoning       bool   `json:"reasoning"`
+	DefaultThinking int    `json:"default_thinking,omitempty"` // 模型名后缀绑定的思考档；-1 表示未绑定
 }
 
 func makeModelSpec(id, label string, mode, ctxWin, maxOut int, thinking bool) ModelSpec {
 	return ModelSpec{
-		ID:            id,
-		Name:          label,
-		ModeCategory:  mode,
-		ContextWindow: ctxWin,
-		MaxTokens:     maxOut,
-		Reasoning:     thinking,
+		ID:              id,
+		Name:            label,
+		ModeCategory:    mode,
+		ContextWindow:   ctxWin,
+		MaxTokens:       maxOut,
+		Reasoning:       thinking,
+		DefaultThinking: -1,
 	}
 }
 
-// ModelCatalog 定义 Robin2API 对外暴露的模型目录。
+func makeThinkingSpec(id, label string, mode, ctxWin, maxOut int, level int) ModelSpec {
+	spec := makeModelSpec(id, label, mode, ctxWin, maxOut, true)
+	spec.DefaultThinking = level
+	return spec
+}
+
+// ModelCatalog 定义 Robin2API 对外暴露的 10 个模型：
+// Auto + Hydrogen/Neon/Carbon 三档模型各自的 low/medium/high 思考档。
 var ModelCatalog = []ModelSpec{
 	makeModelSpec("gemini-auto", "Gemini Auto", -1, 128000, 8192, false),
-	makeModelSpec("gemini-neon", "Gemini Neon", 3, 512000, 16384, true),
-	makeModelSpec("gemini-hydrogen", "Gemini Hydrogen", 1, 512000, 16384, true),
-	makeModelSpec("gemini-flash-lite", "Gemini Flash Lite", 6, 128000, 8192, true),
-	makeModelSpec("gemini-carbon", "Gemini Carbon", 8, 512000, 16384, true),
+	makeThinkingSpec("gemini-hydrogen-low", "Gemini Hydrogen · Low", 1, 512000, 16384, 0),
+	makeThinkingSpec("gemini-hydrogen-medium", "Gemini Hydrogen · Medium", 1, 512000, 16384, 1),
+	makeThinkingSpec("gemini-hydrogen-high", "Gemini Hydrogen · High", 1, 512000, 16384, 2),
+	makeThinkingSpec("gemini-neon-low", "Gemini Neon · Low", 3, 512000, 16384, 0),
+	makeThinkingSpec("gemini-neon-medium", "Gemini Neon · Medium", 3, 512000, 16384, 1),
+	makeThinkingSpec("gemini-neon-high", "Gemini Neon · High", 3, 512000, 16384, 2),
+	makeThinkingSpec("gemini-carbon-low", "Gemini Carbon · Low", 8, 512000, 16384, 0),
+	makeThinkingSpec("gemini-carbon-medium", "Gemini Carbon · Medium", 8, 512000, 16384, 1),
+	makeThinkingSpec("gemini-carbon-high", "Gemini Carbon · High", 8, 512000, 16384, 2),
+}
+
+// legacyModelSpecs 保留旧版裸模型名，避免升级后已有客户端立即失效；
+// 它们不出现在 /v1/models，但请求时仍按原默认思考档（2）执行。
+var legacyModelSpecs = []ModelSpec{
+	makeModelSpec("gemini-neon", "Gemini Neon (legacy)", 3, 512000, 16384, true),
+	makeModelSpec("gemini-hydrogen", "Gemini Hydrogen (legacy)", 1, 512000, 16384, true),
+	makeModelSpec("gemini-flash-lite", "Gemini Flash Lite (legacy)", 6, 128000, 8192, true),
+	makeModelSpec("gemini-carbon", "Gemini Carbon (legacy)", 8, 512000, 16384, true),
+}
+
+// LegacyModelSpecs 返回仍被接受但不再出现在 /v1/models 的旧模型定义。
+func LegacyModelSpecs() []ModelSpec {
+	out := make([]ModelSpec, len(legacyModelSpecs))
+	copy(out, legacyModelSpecs)
+	return out
 }
 
 var modelSpecMap = func() map[string]ModelSpec {
-	m := make(map[string]ModelSpec, len(ModelCatalog))
+	m := make(map[string]ModelSpec, len(ModelCatalog)+len(legacyModelSpecs))
 	for _, s := range ModelCatalog {
+		m[s.ID] = s
+	}
+	for _, s := range legacyModelSpecs {
 		m[s.ID] = s
 	}
 	return m
@@ -79,6 +112,18 @@ func CanonicalModel(raw string) (ModelSpec, bool) {
 	s = strings.TrimPrefix(s, "models/")
 	spec, ok := modelSpecMap[s]
 	return spec, ok
+}
+
+// ResolveThinkingLevelFor 先应用请求中显式指定的思考强度，否则回落到模型名后缀绑定的档位。
+// 优先级：thinking_level / reasoning_effort > 模型后缀 > 默认 2。
+func ResolveThinkingLevelFor(spec ModelSpec, explicit *int, effort string) (int, error) {
+	if explicit != nil || strings.TrimSpace(effort) != "" {
+		return ResolveThinkingLevel(explicit, effort)
+	}
+	if spec.DefaultThinking >= 0 {
+		return spec.DefaultThinking, nil
+	}
+	return 2, nil
 }
 
 // ResolveThinkingLevel 将思考强度参数归一化到 0..2 档位。
@@ -165,14 +210,14 @@ type TurnResult struct {
 
 // Engine 负责编排账号凭据、HTTP/2 代理传输、前缀缓存、准入排队、图片上传与重试调度。
 type Engine struct {
-	Store       *store.Store
-	Dialer      *proxy.Dialer
-	Pool        *scheduler.AccountPool
-	Queue       *scheduler.AdmissionQueue
-	PrefixCache *cache.PrefixCache
-	Uploader    *media.Uploader
-	RPC         *oauth.RobinRPCClient
-	HTTPClient  *http.Client
+	Store             *store.Store
+	Dialer            *proxy.Dialer
+	Pool              *scheduler.AccountPool
+	Queue             *scheduler.AdmissionQueue
+	PrefixCache       *cache.PrefixCache
+	Uploader          *media.Uploader
+	RPC               *oauth.RobinRPCClient
+	HTTPClient        *http.Client
 	RobinOrigin       string
 	TokenURL          string        // 测试用令牌接口覆盖地址
 	PostCompleteGrace time.Duration // 可选覆盖 postCompleteGrace（<=0 时使用默认 2s）
@@ -572,21 +617,21 @@ func (e *Engine) runSingleAttempt(
 	decoder := wire.NewStreamFrameDecoder(wire.MaxMessageBytes)
 
 	var (
-		rawTextSeen      string
-		emittedTextLen   int
-		committedText    strings.Builder
-		toolCalls        []toolproto.ParsedToolCall
-		responseStarted  bool
-		lastConvID       string
-		lastContHandle   *wire.ContinuationHandle
-		observedMode     *uint64
-		observedAttr     string
-		modelCompleted   bool
-		lastShape        wire.OutputShape
-		lastDowngrade    *uint64
-		lastFallback     *uint64
-		verifiedModel    bool
-		passiveQuota     *oauth.QuotaInfo
+		rawTextSeen     string
+		emittedTextLen  int
+		committedText   strings.Builder
+		toolCalls       []toolproto.ParsedToolCall
+		responseStarted bool
+		lastConvID      string
+		lastContHandle  *wire.ContinuationHandle
+		observedMode    *uint64
+		observedAttr    string
+		modelCompleted  bool
+		lastShape       wire.OutputShape
+		lastDowngrade   *uint64
+		lastFallback    *uint64
+		verifiedModel   bool
+		passiveQuota    *oauth.QuotaInfo
 	)
 
 	mustEmitToolCall := req.Policy != nil && req.Policy.RequiresToolCall()

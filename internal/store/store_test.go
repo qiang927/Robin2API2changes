@@ -70,3 +70,28 @@ func TestStoreLifecycleAndPersistence(t *testing.T) {
 		t.Fatalf("expected 1 persisted account, got %+v", views)
 	}
 }
+
+func TestCreateAPIKeyWithCustomSecret(t *testing.T) {
+	s, err := Open(t.TempDir(), "admin-pass")
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	rec, plain, err := s.CreateAPIKeyWithSecret("自定义", "vk-995575")
+	if err != nil {
+		t.Fatalf("CreateAPIKeyWithSecret failed: %v", err)
+	}
+	if plain != "vk-995575" || rec.Hash == "" || rec.Prefix != "vk-995575..." {
+		t.Fatalf("unexpected custom key record: plain=%q rec=%+v", plain, rec)
+	}
+	if _, ok := s.AuthenticateAPIKey("vk-995575"); !ok {
+		t.Fatal("custom key should authenticate")
+	}
+	if _, _, err := s.CreateAPIKeyWithSecret("duplicate", "vk-995575"); err == nil {
+		t.Fatal("duplicate custom key must be rejected")
+	}
+	for _, invalid := range []string{"sk-995575", "vk-123", "vk-中文密钥", "vk-with space"} {
+		if _, _, err := s.CreateAPIKeyWithSecret("bad", invalid); err == nil {
+			t.Fatalf("invalid custom key %q must be rejected", invalid)
+		}
+	}
+}

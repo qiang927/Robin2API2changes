@@ -1060,9 +1060,13 @@
     try {
       const data = await api('/api/console/keys', {
         method: 'POST',
-        body: JSON.stringify({ name: $('newKeyName').value.trim() || '默认密钥' }),
+        body: JSON.stringify({
+          name: $('newKeyName').value.trim() || '默认密钥',
+          key: $('newKeyValue').value.trim(),
+        }),
       });
       $('newKeyName').value = '';
+      $('newKeyValue').value = '';
       $('keyTicketMeta').textContent = `标签: ${data.key.name} · 仅展示这一次，请立即复制保存。`;
       $('keyTicketValue').textContent = data.plaintext;
       $('keyTicketDialog').showModal();
@@ -1072,7 +1076,7 @@
   $('btnCopyKey').onclick = () => copyText($('keyTicketValue').textContent, '已复制 API Key');
   $('btnCopyKeySnippet').onclick = () => {
     const base = window.location.origin;
-    copyText(`set ANTHROPIC_BASE_URL=${base}\nset ANTHROPIC_AUTH_TOKEN=${$('keyTicketValue').textContent}\nset ANTHROPIC_MODEL=gemini-neon`, '已复制 Claude Code 配置');
+    copyText(`set ANTHROPIC_BASE_URL=${base}\nset ANTHROPIC_AUTH_TOKEN=${$('keyTicketValue').textContent}\nset ANTHROPIC_MODEL=gemini-neon-high`, '已复制 Claude Code 配置');
   };
   $('btnCloseKeyTicket').onclick = () => $('keyTicketDialog').close();
   if ($('btnKeyDialogX')) $('btnKeyDialogX').onclick = () => $('keyTicketDialog').close();

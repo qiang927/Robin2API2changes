@@ -16,6 +16,7 @@ import (
 	"github.com/vilk/robin2api/internal/engine"
 	"github.com/vilk/robin2api/internal/media"
 	"github.com/vilk/robin2api/internal/scheduler"
+	"github.com/vilk/robin2api/internal/store"
 	"github.com/vilk/robin2api/internal/toolproto"
 )
 
@@ -35,6 +36,33 @@ type ActiveModelDetail struct {
 	AliasOf          string `json:"alias_of,omitempty"`
 }
 
+// gatewayModelFamily 将带思考档后缀的模型名归并到基础模型。
+func gatewayModelFamily(model string) string {
+	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-hydrogen"} {
+		if model == base || strings.HasPrefix(model, base+"-") {
+			return base
+		}
+	}
+	return model
+}
+
+// modelDisabled 判断模型是否被禁用；旧版只禁用裸模型名时，同时覆盖其全部思考档变体。
+func modelDisabled(cfg store.Settings, model string) bool {
+	for _, dm := range cfg.DisabledModels {
+		dm = strings.TrimSpace(dm)
+		if dm == "" {
+			continue
+		}
+		if strings.EqualFold(dm, model) {
+			return true
+		}
+		if family := gatewayModelFamily(model); family != model && strings.EqualFold(dm, family) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 	allAccs := s.Engine.Store.ListAccounts()
 	cfg := s.Engine.Store.Settings()
@@ -44,8 +72,8 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 	}
 
 	out := make([]ActiveModelDetail, 0, len(engine.ModelCatalog)+len(cfg.ModelAliases))
-	activeByID := make(map[string]ActiveModelDetail, len(engine.ModelCatalog))
-	for _, m := range engine.ModelCatalog {
+	activeByID := make(map[string]ActiveModelDetail, len(engine.ModelCatalog)+len(engine.LegacyModelSpecs()))
+	appendSpec := func(m engine.ModelSpec, list bool) {
 		elig := 0
 		for _, a := range allAccs {
 			if scheduler.ModelRoutingAllowed(a, m.ID) {
@@ -53,15 +81,15 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 			}
 		}
 		if elig == 0 {
-			continue
+			return
 		}
-		isDisabled := disabledSet[m.ID]
+		isDisabled := modelDisabled(cfg, m.ID)
 		reqTier := "全部订阅 (Free / Plus / Pro / Ultra)"
-		switch m.ID {
+		switch gatewayModelFamily(m.ID) {
 		case "gemini-neon":
 			reqTier = "Plus / Pro / Ultra (Free 默认不路由)"
 		case "gemini-carbon":
-			reqTier = "Pro / Ultra 资格账号"
+			reqTier = "Ultra / Ultra Pro (Pro 不包含 Carbon)"
 		case "gemini-auto":
 			reqTier = "智能路由 / 兼容 Free"
 		}
@@ -76,12 +104,19 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 			EligibleAccounts: elig,
 			Disabled:         isDisabled,
 		}
+		if list && (includeDisabled || !isDisabled) {
+			out = append(out, d)
+		}
 		if !isDisabled {
 			activeByID[m.ID] = d
 		}
-		if includeDisabled || !isDisabled {
-			out = append(out, d)
-		}
+	}
+	for _, m := range engine.ModelCatalog {
+		appendSpec(m, true)
+	}
+	// 旧模型名只用于承接历史别名映射，不进入新的 10 模型目录。
+	for _, m := range engine.LegacyModelSpecs() {
+		appendSpec(m, false)
 	}
 
 	// Include user-defined aliases pointing to active non-disabled models
@@ -111,30 +146,30 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 }
 
 // resolveRequestedModel applies custom user aliases and disabled-model checks before canonical lookup.
-func (s *Server) resolveRequestedModel(raw string) (engine.ModelSpec, bool, bool) {
+// unavailable 表示当前账号池没有任何账号具备该模型的路由资格（例如 Pro 账号请求 Carbon）。
+func (s *Server) resolveRequestedModel(raw string) (engine.ModelSpec, bool, bool, bool) {
 	cfg := s.Engine.Store.Settings()
 	name := strings.TrimSpace(raw)
 	if name == "" {
 		name = "gemini-neon"
 	}
-	for _, dm := range cfg.DisabledModels {
-		if strings.EqualFold(strings.TrimSpace(dm), name) {
-			return engine.ModelSpec{}, false, true
-		}
+	if modelDisabled(cfg, name) {
+		return engine.ModelSpec{}, false, true, false
 	}
 	if mapped, ok := cfg.ModelAliases[name]; ok && strings.TrimSpace(mapped) != "" {
 		name = strings.TrimSpace(mapped)
 	}
 	spec, valid := engine.CanonicalModel(name)
 	if !valid {
-		return engine.ModelSpec{}, false, false
+		return engine.ModelSpec{}, false, false, false
 	}
-	for _, dm := range cfg.DisabledModels {
-		if strings.EqualFold(strings.TrimSpace(dm), spec.ID) {
-			return engine.ModelSpec{}, false, true
-		}
+	if modelDisabled(cfg, spec.ID) {
+		return engine.ModelSpec{}, false, true, false
 	}
-	return spec, true, false
+	if !s.Engine.Pool.HasEligibleAccount(spec.ID) {
+		return spec, true, false, true
+	}
+	return spec, true, false, false
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +282,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "ROBIN_PAYLOAD_NOT_JSON", "malformed JSON request")
 		return
 	}
-	spec, validModel, disabledModel := s.resolveRequestedModel(req.Model)
+	spec, validModel, disabledModel, unavailableModel := s.resolveRequestedModel(req.Model)
 	if disabledModel {
 		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_MODEL_BLOCKED", "model is disabled in gateway rules: "+req.Model)
 		return
@@ -256,13 +291,17 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", "ROBIN_MODEL_UNSUPPORTED", "unsupported model: "+req.Model)
 		return
 	}
+	if unavailableModel {
+		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_MODEL_UNAVAILABLE", "model is not available for the current account pool: "+req.Model)
+		return
+	}
 	if req.NativeYoutube && !s.Engine.Store.Settings().NativeYoutubeEnabled {
 		writeOpenAIError(w, http.StatusForbidden, "invalid_request_error", "ROBIN_YOUTUBE_DISABLED", "native_youtube is disabled in gateway settings")
 		return
 	}
 
 	effortStr := extractReasoningEffort(req.ReasoningEffort, req.Reasoning)
-	thinkLvl, err := engine.ResolveThinkingLevel(req.ThinkingLevel, effortStr)
+	thinkLvl, err := engine.ResolveThinkingLevelFor(spec, req.ThinkingLevel, effortStr)
 	if err != nil {
 		writeTurnError(w, err)
 		return

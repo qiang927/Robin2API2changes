@@ -5,7 +5,7 @@
 > **⚠️ 重要合规提示**：本项目仅限个人学习与技术研究使用，严禁用于任何商业售卖、API 转售、有偿代搭、代充代刷、公开/收费共享池或任何违反上游平台服务条款与法律法规的用途。下载、编译或使用本项目即表示您已阅读并同意文末[免责声明](#免责声明)。
 
 - **作者**：`VILK`
-- **版本**：`v1.2.0`
+- **版本**：`v1.3.0`
 - **许可证**：[MIT License](LICENSE)（Copyright © 2026 VILK）
 - **技术栈**：Go 1.24+ 纯标准库（零第三方运行时依赖，不启用 CGO，单页控制台使用 `go:embed` 内嵌）
 
@@ -32,6 +32,26 @@
 - **容器部署与可选 Cloudflare KV 持久化**
   - 提供多阶段构建的 `Dockerfile`、`docker-compose.yml` 与 Render `render.yaml`：非 root 运行、`/data` 数据卷、内置 `/healthz` 健康检查。
   - 可选 Cloudflare KV 作为持久化后端，适配无状态容器平台（Render 免费实例、Cloud Run、Fly Machines 等）；本地 `state.json` 作为写穿镜像，KV 为空时自动迁移，读取失败时自动降级为仅本地写入。
+
+---
+
+## 模型与思考档位
+
+对外模型按「基础模型 × 思考档位」展开，`GET /v1/models` 会结合账号池订阅等级动态过滤：
+
+| 模型 ID | 定位 | 默认订阅可用性 |
+| --- | --- | --- |
+| `gemini-auto` | 自动路由 | 全部 |
+| `gemini-hydrogen-low/medium/high` | 轻量日常 | 全部 |
+| `gemini-neon-low/medium/high` | 主力均衡 | Plus / Pro / Ultra（Free 默认不路由，实测验证后可放行） |
+| `gemini-carbon-low/medium/high` | 深度推理 | Ultra / Ultra Pro（Free/Plus 实测验证后可放行；**Pro 不包含 Carbon**） |
+
+- 思考档位 `low` / `medium` / `high` 分别对应上游 `0` / `1` / `2`；后缀只作为默认值，请求里显式传入 `thinking_level`、`reasoning_effort` 或 Anthropic `thinking` 时以显式值为准。
+- 典型账号池：Ultra 看到 10 个模型；Pro 看到 7 个（无 Carbon）；Free 看到 4 个（Auto + Hydrogen 三档）。
+- 旧 ID（`gemini-neon`、`gemini-hydrogen`、`gemini-flash-lite`、`gemini-carbon`）仍可请求以兼容已有客户端与别名，但不再出现在模型列表中，默认思考档为 `high`。
+- 模型别名、单模型启停仍可在管理台配置；禁用旧基础 ID（如 `gemini-neon`）会同时禁用其全部档位变体。
+
+自定义 API 密钥：管理台「API 密钥」页签发时可在可选输入框填入 `vk-` 开头的自定义值（8–128 位，字母/数字/`.`/`_`/`-`），留空则随机生成；状态快照中同时保存密钥哈希与一份明文（供管理台再次复制），请像保护管理员密码一样保护数据目录与 KV。
 
 ---
 
@@ -64,12 +84,12 @@ GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o r
 
 ```bash
 # 直接构建并运行（数据保存在命名卷 robin-data 中）
-docker build -t robin2api:1.2.0 .
+docker build -t robin2api:1.3.0 .
 docker run -d --name robin2api \
   -p 8787:8787 \
   -v robin-data:/data \
   -e ROBIN_ADMIN_PASSWORD=请替换为强密码 \
-  robin2api:1.2.0
+  robin2api:1.3.0
 
 # 或者用 Compose（复制环境变量模板后按需修改）
 cp .env.example .env

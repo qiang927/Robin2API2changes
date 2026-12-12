@@ -547,8 +547,13 @@ func (s *Store) PublicAccounts() []PublicAccountView {
 	return views
 }
 
-// CreateAPIKey mints a new client API key (`vk-...`) and returns the plaintext token once.
+// CreateAPIKey 签发随机 vk- 密钥。
 func (s *Store) CreateAPIKey(name string) (*APIKeyRecord, string, error) {
+	return s.CreateAPIKeyWithSecret(name, "")
+}
+
+// CreateAPIKeyWithSecret 签发 API 密钥；custom 非空时使用用户指定的密钥文本（必须 vk- 开头且唯一）。
+func (s *Store) CreateAPIKeyWithSecret(name, custom string) (*APIKeyRecord, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "默认密钥"
@@ -556,17 +561,33 @@ func (s *Store) CreateAPIKey(name string) (*APIKeyRecord, string, error) {
 	if len(name) > 80 {
 		return nil, "", errors.New("store: key name too long")
 	}
-	plain := "vk-" + randomHex(24)
+	custom = strings.TrimSpace(custom)
+	if custom != "" {
+		if err := validateCustomAPIKey(custom); err != nil {
+			return nil, "", err
+		}
+	}
+	plain := custom
+	if plain == "" {
+		plain = "vk-" + randomHex(24)
+	}
 	rec := &APIKeyRecord{
 		ID:        "key_" + randomHex(6),
 		Name:      name,
-		Prefix:    plain[:11] + "...",
+		Prefix:    apiKeyPrefix(plain),
 		Secret:    plain,
 		Hash:      sha256Hex(plain),
 		CreatedAt: time.Now().Format("2006-01-02 15:04:05"),
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if custom != "" {
+		for _, existing := range s.state.APIKeys {
+			if existing != nil && existing.Hash == rec.Hash {
+				return nil, "", errors.New("store: api key already exists")
+			}
+		}
+	}
 	s.state.APIKeys[rec.ID] = rec
 	s.appendAuditLocked("apikey.created", rec.ID, rec.Name)
 	if err := s.saveLocked(); err != nil {
@@ -574,6 +595,29 @@ func (s *Store) CreateAPIKey(name string) (*APIKeyRecord, string, error) {
 	}
 	copyRec := *rec
 	return &copyRec, plain, nil
+}
+
+func validateCustomAPIKey(key string) error {
+	if !strings.HasPrefix(key, "vk-") {
+		return errors.New("store: api key must start with vk-")
+	}
+	if len(key) < 8 || len(key) > 128 {
+		return errors.New("store: api key must be 8-128 characters")
+	}
+	for _, r := range key {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			continue
+		}
+		return errors.New("store: api key may only contain letters, digits, dot, underscore and hyphen")
+	}
+	return nil
+}
+
+func apiKeyPrefix(key string) string {
+	if len(key) > 11 {
+		key = key[:11]
+	}
+	return key + "..."
 }
 
 // AuthenticateAPIKey verifies a bearer token (both vk- and legacy rk- keys) and returns the matching non-revoked APIKeyRecord.

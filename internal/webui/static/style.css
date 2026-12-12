@@ -1284,7 +1284,7 @@ code {
 .alias-chip button:active { transform: scale(0.95); }
 
 /* API Keys Tab */
-.key-create-bar { display: flex; gap: 10px; align-items: center; }
+.key-create-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .key-create-bar input {
   border: 2px solid var(--border);
   background: var(--surface);

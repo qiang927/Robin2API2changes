@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,8 +110,31 @@ func (p *AccountPool) SetCapacityCallback(fn func()) {
 	p.mu.Unlock()
 }
 
+// modelFamily 将带思考档后缀的模型名归并到基础模型（如 gemini-neon-high → gemini-neon）。
+func modelFamily(model string) string {
+	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-hydrogen"} {
+		if model == base || strings.HasPrefix(model, base+"-") {
+			return base
+		}
+	}
+	return model
+}
+
+func modelVerified(acc *store.AccountRecord, model string) bool {
+	if ms, ok := acc.ModelStates[model]; ok && ms.State == "verified" {
+		return true
+	}
+	if family := modelFamily(model); family != model {
+		if ms, ok := acc.ModelStates[family]; ok && ms.State == "verified" {
+			return true
+		}
+	}
+	return false
+}
+
 // ModelRoutingAllowed 按账号订阅等级与验证记录判断该账号是否允许承接目标模型。
-// 免费档账号默认跳过 gemini-neon，免费档与 Plus 账号默认跳过 gemini-carbon（若经实测通过则放行）。
+// 免费档默认跳过全部 gemini-neon 档位；Carbon 仅 Ultra / Ultra Pro 可用，
+// Free / Plus 若经实测验证可放行，Pro 则硬性拒绝（管理台模型列表因此只显示 7 个）。
 func ModelRoutingAllowed(acc *store.AccountRecord, model string) bool {
 	if acc == nil || !acc.Enabled {
 		return false
@@ -121,17 +145,17 @@ func ModelRoutingAllowed(acc *store.AccountRecord, model string) bool {
 	if ms, ok := acc.ModelStates[model]; ok && ms.State == "rejected" {
 		return false
 	}
-	if model == "gemini-neon" && acc.Subscription.IsConfirmedFree() {
-		if ms, ok := acc.ModelStates[model]; ok && ms.State == "verified" {
-			return true
-		}
-		return false
+	family := modelFamily(model)
+	if family == "gemini-neon" && acc.Subscription.IsConfirmedFree() {
+		return modelVerified(acc, model)
 	}
-	if model == "gemini-carbon" && acc.Subscription.IsConfirmedDeepExcluded() {
-		if ms, ok := acc.ModelStates[model]; ok && ms.State == "verified" {
-			return true
+	if family == "gemini-carbon" {
+		if acc.Subscription.IsConfirmedPro() {
+			return false
 		}
-		return false
+		if acc.Subscription.IsConfirmedDeepExcluded() {
+			return modelVerified(acc, model)
+		}
 	}
 	return true
 }

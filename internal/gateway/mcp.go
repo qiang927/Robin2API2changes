@@ -167,16 +167,25 @@ func (s *Server) handleMCPToolCall(w http.ResponseWriter, r *http.Request, owner
 		if modelStr == "" {
 			modelStr = "gemini-neon"
 		}
+		spec, ok := engine.CanonicalModel(modelStr)
+		if !ok {
+			writeMCPToolText(w, req.ID, "Error: unsupported model: "+modelStr, true)
+			return
+		}
+		modelStr = spec.ID
 		thinkLvl := 2
+		if spec.DefaultThinking >= 0 {
+			thinkLvl = spec.DefaultThinking
+		}
 		if rawT, ok := params.Arguments["effort"]; ok {
 			switch tv := rawT.(type) {
 			case float64:
 				iv := int(tv)
-				if resolved, err := engine.ResolveThinkingLevel(&iv, ""); err == nil {
+				if resolved, err := engine.ResolveThinkingLevelFor(spec, &iv, ""); err == nil {
 					thinkLvl = resolved
 				}
 			case string:
-				if resolved, err := engine.ResolveThinkingLevel(nil, tv); err == nil {
+				if resolved, err := engine.ResolveThinkingLevelFor(spec, nil, tv); err == nil {
 					thinkLvl = resolved
 				}
 			}

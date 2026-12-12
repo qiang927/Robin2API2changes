@@ -43,6 +43,11 @@ func (s SubscriptionInfo) IsConfirmedFree() bool {
 	return s.Source == "official" && s.RPC == "GetUserStatus" && s.Status == "ok" && s.Tier == "free"
 }
 
+// IsConfirmedPro 判断账号是否已确认属于 Pro 档位（不包含 Carbon 模型权益）。
+func (s SubscriptionInfo) IsConfirmedPro() bool {
+	return s.Source == "official" && s.RPC == "GetUserStatus" && s.Status == "ok" && s.Tier == "pro"
+}
+
 // IsConfirmedDeepExcluded 判断账号是否已确认属于不支持深度推理模型的档位。
 func (s SubscriptionInfo) IsConfirmedDeepExcluded() bool {
 	return s.Source == "official" && s.RPC == "GetUserStatus" && s.Status == "ok" && IsDeepExcludedTier(s.Tier)

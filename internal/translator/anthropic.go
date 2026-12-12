@@ -17,6 +17,7 @@ type AnthropicRequest struct {
 	Model         string
 	Stream        bool
 	ThinkingLevel int
+	ThinkingSet   bool
 	Messages      []cache.ChatMessage
 	Images        []*media.ImageInput
 	Tools         []toolproto.ToolDeclaration
@@ -38,7 +39,9 @@ func ParseAnthropicRequest(raw []byte, maxImages int) (*AnthropicRequest, error)
 	stream, _ := body["stream"].(bool)
 
 	thinkLevel := 2
+	thinkSet := false
 	if thinkObj, ok := body["thinking"].(map[string]any); ok {
+		thinkSet = true
 		typ, _ := thinkObj["type"].(string)
 		switch strings.ToLower(strings.TrimSpace(typ)) {
 		case "disabled":
@@ -136,6 +139,7 @@ func ParseAnthropicRequest(raw []byte, maxImages int) (*AnthropicRequest, error)
 		Model:         model,
 		Stream:        stream,
 		ThinkingLevel: thinkLevel,
+		ThinkingSet:   thinkSet,
 		Messages:      msgs,
 		Images:        imgs,
 		Tools:         tools,

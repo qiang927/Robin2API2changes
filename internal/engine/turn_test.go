@@ -437,3 +437,53 @@ func TestEnginePostToolIdlePriorityOverPostTextIdle(t *testing.T) {
 		t.Fatalf("expected fast postToolIdleGrace instead of postTextIdleGrace, elapsed=%v", elapsed)
 	}
 }
+
+func TestModelCatalogLevelsAndThinkingResolution(t *testing.T) {
+	if len(ModelCatalog) != 10 {
+		t.Fatalf("expected 10 exposed models, got %d", len(ModelCatalog))
+	}
+	cases := []struct {
+		id    string
+		level int
+	}{
+		{"gemini-hydrogen-low", 0},
+		{"gemini-hydrogen-medium", 1},
+		{"gemini-hydrogen-high", 2},
+		{"gemini-neon-low", 0},
+		{"gemini-neon-medium", 1},
+		{"gemini-neon-high", 2},
+		{"gemini-carbon-low", 0},
+		{"gemini-carbon-medium", 1},
+		{"gemini-carbon-high", 2},
+	}
+	for _, tc := range cases {
+		spec, ok := CanonicalModel(tc.id)
+		if !ok {
+			t.Fatalf("model %s missing from canonical map", tc.id)
+		}
+		lvl, err := ResolveThinkingLevelFor(spec, nil, "")
+		if err != nil || lvl != tc.level {
+			t.Fatalf("%s: expected thinking %d, got %d err=%v", tc.id, tc.level, lvl, err)
+		}
+	}
+
+	spec, _ := CanonicalModel("gemini-neon-low")
+	explicit := 2
+	lvl, err := ResolveThinkingLevelFor(spec, &explicit, "")
+	if err != nil || lvl != 2 {
+		t.Fatalf("explicit thinking_level must override suffix, got %d err=%v", lvl, err)
+	}
+	lvl, err = ResolveThinkingLevelFor(spec, nil, "high")
+	if err != nil || lvl != 2 {
+		t.Fatalf("reasoning effort must override suffix, got %d err=%v", lvl, err)
+	}
+
+	legacy, ok := CanonicalModel("gemini-neon")
+	if !ok || legacy.DefaultThinking != -1 {
+		t.Fatalf("legacy gemini-neon should remain accepted with default thinking, got %+v ok=%v", legacy, ok)
+	}
+	lvl, err = ResolveThinkingLevelFor(legacy, nil, "")
+	if err != nil || lvl != 2 {
+		t.Fatalf("legacy model should default to thinking 2, got %d err=%v", lvl, err)
+	}
+}

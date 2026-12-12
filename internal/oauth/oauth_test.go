@@ -84,7 +84,8 @@ func TestResolveOAuthClientDefaultAndEnvOverride(t *testing.T) {
 }
 
 func TestSubscriptionTierAndDeepEligibility(t *testing.T) {
-	// Pro (tier 2) 可用 gemini-carbon；Free (1) 与 Plus (4) 默认排除。
+	// Pro (tier 2) 不属于 deep-excluded 档位；但调度器会额外硬性拒绝 Pro 使用 Carbon。
+	// Free (1) 与 Plus (4) 默认排除 Carbon。
 	proPayload := wire.Concat(wire.FieldVarint(21, 2), wire.FieldVarint(29, 0))
 	sub, err := DecodeSubscriptionResponse(proPayload)
 	if err != nil {

@@ -536,9 +536,10 @@ func (s *Server) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Name string `json:"name"`
+		Key  string `json:"key"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
-	rec, plain, err := s.Engine.Store.CreateAPIKey(body.Name)
+	rec, plain, err := s.Engine.Store.CreateAPIKeyWithSecret(body.Name, body.Key)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"code": "ROBIN_KEY_MINT_FAIL", "message": err.Error()}})
 		return

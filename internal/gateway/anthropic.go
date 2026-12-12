@@ -47,13 +47,27 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	spec, validModel, disabledModel := s.resolveRequestedModel(parsed.Model)
+	spec, validModel, disabledModel, unavailableModel := s.resolveRequestedModel(parsed.Model)
 	if disabledModel {
 		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model is disabled in gateway rules: "+parsed.Model)
 		return
 	}
 	if !validModel {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", "unsupported model: "+parsed.Model)
+		return
+	}
+	if unavailableModel {
+		writeAnthropicError(w, http.StatusForbidden, "invalid_request_error", "model is not available for the current account pool: "+parsed.Model)
+		return
+	}
+	var explicitThinking *int
+	if parsed.ThinkingSet {
+		level := parsed.ThinkingLevel
+		explicitThinking = &level
+	}
+	thinkLvl, err := engine.ResolveThinkingLevelFor(spec, explicitThinking, "")
+	if err != nil {
+		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
 	policy, err := toolproto.CompilePolicy(parsed.Tools, parsed.ToolChoice)
@@ -74,7 +88,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		Partition:     "anthropic",
 		SessionHint:   firstSessionHint(r, parsed.SessionUser),
 		Model:         spec.ID,
-		ThinkingLevel: parsed.ThinkingLevel,
+		ThinkingLevel: thinkLvl,
 		Messages:      parsed.Messages,
 		SystemPrompt:  sysPrompt,
 		FullPrompt:    fullPrompt,

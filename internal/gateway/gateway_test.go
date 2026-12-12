@@ -172,6 +172,32 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	enResp := adminDo(http.MethodPatch, "/api/console/keys/"+keyData.Key.ID, map[string]any{"enabled": true})
 	enResp.Body.Close()
 
+	// 3a. Custom API key: caller-chosen plaintext, duplicate rejected
+	customResp := adminDo(http.MethodPost, "/api/console/keys", map[string]string{"name": "自定义密钥", "key": "vk-e2e-custom-99"})
+	if customResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 creating custom API key, got %d", customResp.StatusCode)
+	}
+	var customData struct {
+		Plaintext string `json:"plaintext"`
+	}
+	_ = json.NewDecoder(customResp.Body).Decode(&customData)
+	customResp.Body.Close()
+	if customData.Plaintext != "vk-e2e-custom-99" {
+		t.Fatalf("custom key plaintext mismatch: %q", customData.Plaintext)
+	}
+	dupResp := adminDo(http.MethodPost, "/api/console/keys", map[string]string{"name": "重复", "key": "vk-e2e-custom-99"})
+	dupResp.Body.Close()
+	if dupResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for duplicate custom key, got %d", dupResp.StatusCode)
+	}
+	customAuthReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/models", nil)
+	customAuthReq.Header.Set("Authorization", "Bearer vk-e2e-custom-99")
+	customAuthResp, err := http.DefaultClient.Do(customAuthReq)
+	if err != nil || customAuthResp.StatusCode != http.StatusOK {
+		t.Fatalf("custom key authentication failed: err=%v resp=%v", err, customAuthResp)
+	}
+	customAuthResp.Body.Close()
+
 	// 3b. Dynamic model catalog: with 0 accounts, /v1/models and admin overview must return empty
 	emptyModelsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/models", nil)
 	emptyModelsReq.Header.Set("Authorization", "Bearer "+keyData.Plaintext)
@@ -233,8 +259,27 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	}
 	_ = json.NewDecoder(liveModelsResp.Body).Decode(&liveModelsBody)
 	liveModelsResp.Body.Close()
-	if len(liveModelsBody.Data) != 5 {
-		t.Fatalf("expected 5 live models for Pro account, got %d: %+v", len(liveModelsBody.Data), liveModelsBody.Data)
+	if len(liveModelsBody.Data) != 7 {
+		t.Fatalf("expected 7 live models for Pro account (no Carbon), got %d: %+v", len(liveModelsBody.Data), liveModelsBody.Data)
+	}
+	for _, m := range liveModelsBody.Data {
+		if strings.Contains(m.ID, "carbon") {
+			t.Fatalf("Pro account must not see Carbon models, got %+v", liveModelsBody.Data)
+		}
+	}
+
+	// 4b. Pro account must be rejected when requesting Carbon directly.
+	carbonReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/chat/completions", strings.NewReader(`{"model":"gemini-carbon-high","messages":[{"role":"user","content":"blocked"}]}`))
+	carbonReq.Header.Set("Authorization", "Bearer "+keyData.Plaintext)
+	carbonReq.Header.Set("Content-Type", "application/json")
+	carbonResp, err := http.DefaultClient.Do(carbonReq)
+	if err != nil {
+		t.Fatalf("carbon request failed: %v", err)
+	}
+	carbonBody, _ := io.ReadAll(carbonResp.Body)
+	carbonResp.Body.Close()
+	if carbonResp.StatusCode != http.StatusForbidden || !strings.Contains(string(carbonBody), "ROBIN_MODEL_UNAVAILABLE") {
+		t.Fatalf("expected 403 ROBIN_MODEL_UNAVAILABLE for Pro Carbon, got %d %s", carbonResp.StatusCode, string(carbonBody))
 	}
 
 	refreshModelsResp := adminDo(http.MethodPost, "/api/console/models/refresh", nil)
