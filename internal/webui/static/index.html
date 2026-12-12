@@ -406,6 +406,22 @@
           </article>
 
           <article class="panel-surface set-card">
+            <span class="set-icon">⇄</span>
+            <h3>流式 / 非流式响应</h3>
+            <p>决定网关返回 SSE 流还是完整 JSON。默认跟随客户端请求里的 <code>stream</code> 字段；强制模式会覆盖客户端选择。</p>
+            <div class="set-pair">
+              <label>响应模式
+                <select id="setStreamMode">
+                  <option value="auto">跟随客户端（推荐）</option>
+                  <option value="stream">始终流式（SSE）</option>
+                  <option value="non_stream">始终非流式（JSON）</option>
+                </select>
+              </label>
+            </div>
+            <div class="stat-note">强制流式时，未按 SSE 解析的客户端可能报错；强制非流式时，请求流式的 SDK 会收到一整段 JSON。</div>
+          </article>
+
+          <article class="panel-surface set-card">
             <span class="set-icon">✦</span>
             <h3>并发排队控制</h3>
             <p>超过最大并发时自动排队等待；等待超时填 0 表示队列满时直接提示繁忙。</p>

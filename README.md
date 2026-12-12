@@ -5,7 +5,7 @@
 > **⚠️ 重要合规提示**：本项目仅限个人学习与技术研究使用，严禁用于任何商业售卖、API 转售、有偿代搭、代充代刷、公开/收费共享池或任何违反上游平台服务条款与法律法规的用途。下载、编译或使用本项目即表示您已阅读并同意文末[免责声明](#免责声明)。
 
 - **作者**：`VILK`
-- **版本**：`v1.3.0`
+- **版本**：`v1.4.0`
 - **许可证**：[MIT License](LICENSE)（Copyright © 2026 VILK）
 - **技术栈**：Go 1.24+ 纯标准库（零第三方运行时依赖，不启用 CGO，单页控制台使用 `go:embed` 内嵌）
 
@@ -19,6 +19,8 @@
   - `POST /v1/responses`：兼容 OpenAI Responses API 双向转换（含推理强度配置与流式事件）。
   - `POST /v1/messages`：兼容 Anthropic Messages API 双向转换（含思考模式、Tool Use / Tool Result 与流式 SSE），可直接对接 Claude Code 等客户端。
   - `POST /mcp`：提供 MCP JSON-RPC 2.0 工具接口。
+- **流式 / 非流式可控**
+  - 客户端用请求体 `stream` 字段选择 SSE 或完整 JSON；管理台「系统设置」可切换「跟随客户端 / 始终流式 / 始终非流式」，强制模式对三种协议同时生效。
 - **多账号调度与高可用**
   - 支持 Google OAuth PKCE 手动粘贴回调授权、服务条款确认、并发单飞自动续期及订阅等级与配额实时探测。
   - 支持多账号轮询、会话粘性绑定、模型感知并发排队控制、限流自动重试、空响应单次自动重试以及多轮对话省流缓存。
@@ -50,6 +52,16 @@
 - 典型账号池：Ultra 看到 10 个模型；Pro 看到 7 个（无 Carbon）；Free 看到 4 个（Auto + Hydrogen 三档）。
 - 旧 ID（`gemini-neon`、`gemini-hydrogen`、`gemini-flash-lite`、`gemini-carbon`）仍可请求以兼容已有客户端与别名，但不再出现在模型列表中，默认思考档为 `high`。
 - 模型别名、单模型启停仍可在管理台配置；禁用旧基础 ID（如 `gemini-neon`）会同时禁用其全部档位变体。
+
+### 流式 / 非流式响应
+
+管理台「系统设置 → 流式 / 非流式响应」提供三种模式：
+
+- **跟随客户端（默认）**：请求 `"stream": true` 返回 SSE，其余返回完整 JSON。
+- **始终流式（SSE）**：即使客户端没传 `stream`，也按对应协议的 SSE 事件返回。
+- **始终非流式（JSON）**：即使请求了 `stream: true`，也聚合成完整 JSON 返回。
+
+强制模式会覆盖客户端选择，适用于统一接入或规避中间层缓冲；但强制流式时，不会解析 SSE 的客户端可能报错，强制非流式时请求流式的 SDK 会收到一整段 JSON。修改后立即生效，无需重启。
 
 自定义 API 密钥：管理台「API 密钥」页签发时可在可选输入框填入 `vk-` 开头的自定义值（8–128 位，字母/数字/`.`/`_`/`-`），留空则随机生成；状态快照中同时保存密钥哈希与一份明文（供管理台再次复制），请像保护管理员密码一样保护数据目录与 KV。
 
@@ -84,12 +96,12 @@ GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o r
 
 ```bash
 # 直接构建并运行（数据保存在命名卷 robin-data 中）
-docker build -t robin2api:1.3.0 .
+docker build -t robin2api:1.4.0 .
 docker run -d --name robin2api \
   -p 8787:8787 \
   -v robin-data:/data \
   -e ROBIN_ADMIN_PASSWORD=请替换为强密码 \
-  robin2api:1.3.0
+  robin2api:1.4.0
 
 # 或者用 Compose（复制环境变量模板后按需修改）
 cp .env.example .env

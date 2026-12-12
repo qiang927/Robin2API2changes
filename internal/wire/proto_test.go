@@ -180,3 +180,65 @@ func TestNativeToolCodecRoundTrip(t *testing.T) {
 		t.Fatal("EncodeNativeToolResultsEnd returned empty")
 	}
 }
+
+func TestBuildClientGenerateEncodesThinkingLevelAndMode(t *testing.T) {
+	mode := uint64(8)
+	for _, tc := range []struct {
+		name  string
+		level uint64
+	}{
+		{name: "low", level: 0},
+		{name: "medium", level: 1},
+		{name: "high", level: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			level := tc.level
+			body, err := BuildClientGenerate(TurnOptions{
+				UserText:      "ping",
+				ModeCategory:  &mode,
+				ThinkingLevel: &level,
+			})
+			if err != nil {
+				t.Fatalf("BuildClientGenerate failed: %v", err)
+			}
+			fields, err := Parse(body)
+			if err != nil {
+				t.Fatalf("Parse failed: %v", err)
+			}
+			modeField, err := FindOne(fields, 47, WireVarint)
+			if err != nil || modeField == nil {
+				t.Fatalf("mode field 47 missing: field=%v err=%v", modeField, err)
+			}
+			if got, _ := ScalarUint64(modeField); got != mode {
+				t.Fatalf("mode field 47 = %d, want %d", got, mode)
+			}
+			thinkField, err := FindOne(fields, 48, WireVarint)
+			if err != nil || thinkField == nil {
+				t.Fatalf("thinking field 48 missing: field=%v err=%v", thinkField, err)
+			}
+			if got, _ := ScalarUint64(thinkField); got != tc.level {
+				t.Fatalf("thinking field 48 = %d, want %d", got, tc.level)
+			}
+		})
+	}
+}
+
+func TestBuildClientGenerateOmitsThinkingForAutoMode(t *testing.T) {
+	body, err := BuildClientGenerate(TurnOptions{UserText: "ping"})
+	if err != nil {
+		t.Fatalf("BuildClientGenerate failed: %v", err)
+	}
+	fields, err := Parse(body)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	for _, num := range []uint32{47, 48} {
+		f, err := FindOne(fields, num, WireVarint)
+		if err != nil {
+			t.Fatalf("FindOne(%d) failed: %v", num, err)
+		}
+		if f != nil {
+			t.Fatalf("field %d should be omitted for auto mode", num)
+		}
+	}
+}

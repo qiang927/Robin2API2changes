@@ -81,7 +81,8 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.logInfo("Anthropic", "POST /v1/messages model=%s stream=%v tools=%d key=%s", spec.ID, parsed.Stream, len(parsed.Tools), keyRec.Name)
+	stream := s.shouldStream(parsed.Stream)
+	s.logInfo("Anthropic", "POST /v1/messages model=%s stream=%v tools=%d key=%s", spec.ID, stream, len(parsed.Tools), keyRec.Name)
 
 	turnReq := engine.TurnRequest{
 		OwnerID:       keyRec.ID,
@@ -100,7 +101,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	msgID := "msg_" + randHex(12)
 	reqStart := time.Now()
 
-	if !parsed.Stream {
+	if !stream {
 		kw, stopKA := newNonstreamKeepalive(w)
 		defer stopKA()
 

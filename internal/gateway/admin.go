@@ -462,6 +462,7 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var patch struct {
 		LogLevel                *string `json:"log_level"`
+		StreamMode              *string `json:"stream_mode"`
 		MaxConcurrent           *int    `json:"max_concurrent"`
 		MaxRequestImages        *int    `json:"max_request_images"`
 		QueueWaitMs             *int    `json:"queue_wait_ms"`
@@ -479,6 +480,13 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.Engine.Store.UpdateSettings(func(cfg *store.Settings) error {
 		if patch.LogLevel != nil {
 			cfg.LogLevel = strings.TrimSpace(*patch.LogLevel)
+		}
+		if patch.StreamMode != nil {
+			mode := strings.ToLower(strings.TrimSpace(*patch.StreamMode))
+			if !store.ValidStreamMode(mode) {
+				return fmt.Errorf("stream_mode must be auto, stream or non_stream")
+			}
+			cfg.StreamMode = mode
 		}
 		if patch.MaxConcurrent != nil {
 			cfg.MaxConcurrent = *patch.MaxConcurrent
@@ -520,8 +528,8 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		s.Logger.SetLevel(updated.LogLevel)
 	}
 	s.Engine.Queue.Pump()
-	s.logInfo("Settings", "系统配置已更新 (prefix_cache=%v, queue_wait=%dms, backoff=%d, log_level=%s)",
-		updated.PrefixCacheEnabled, updated.QueueWaitMs, updated.DowngradeBackoffRetries, updated.LogLevel)
+	s.logInfo("Settings", "系统配置已更新 (stream_mode=%s, prefix_cache=%v, queue_wait=%dms, backoff=%d, log_level=%s)",
+		updated.StreamMode, updated.PrefixCacheEnabled, updated.QueueWaitMs, updated.DowngradeBackoffRetries, updated.LogLevel)
 	writeJSON(w, http.StatusOK, updated)
 }
 

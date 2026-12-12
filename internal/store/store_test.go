@@ -95,3 +95,30 @@ func TestCreateAPIKeyWithCustomSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsStreamModeNormalization(t *testing.T) {
+	st, err := Open(t.TempDir(), "pass123456")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	updated, err := st.UpdateSettings(func(s *Settings) error {
+		s.StreamMode = " NON_STREAM "
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	if updated.StreamMode != StreamModeNonStream {
+		t.Fatalf("stream mode = %q, want %q", updated.StreamMode, StreamModeNonStream)
+	}
+	updated, err = st.UpdateSettings(func(s *Settings) error {
+		s.StreamMode = "bogus"
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings invalid: %v", err)
+	}
+	if updated.StreamMode != StreamModeAuto {
+		t.Fatalf("invalid stream mode = %q, want auto", updated.StreamMode)
+	}
+}

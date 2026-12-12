@@ -134,7 +134,8 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.logInfo("Responses", "POST /v1/responses model=%s stream=%v tools=%d key=%s", spec.ID, req.Stream, len(decls), keyRec.Name)
+	stream := s.shouldStream(req.Stream)
+	s.logInfo("Responses", "POST /v1/responses model=%s stream=%v tools=%d key=%s", spec.ID, stream, len(decls), keyRec.Name)
 	turnReq := engine.TurnRequest{
 		OwnerID:        keyRec.ID,
 		Partition:      "responses",
@@ -158,7 +159,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	created := time.Now().Unix()
 	reqStart := time.Now()
 
-	if !req.Stream {
+	if !stream {
 		kw, stopKA := newNonstreamKeepalive(w)
 		defer stopKA()
 

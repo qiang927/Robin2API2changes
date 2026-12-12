@@ -1,7 +1,7 @@
 services:
   robin2api:
     build: .
-    image: robin2api:1.3.0
+    image: robin2api:1.4.0
     container_name: robin2api
     restart: unless-stopped
     ports:

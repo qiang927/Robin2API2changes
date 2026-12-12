@@ -198,6 +198,27 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	}
 	customAuthResp.Body.Close()
 
+	// 3a-2. Settings API round-trips the response stream mode and rejects invalid values.
+	setModeResp := adminDo(http.MethodPatch, "/api/console/settings", map[string]any{"stream_mode": "non_stream"})
+	var setModeData struct {
+		StreamMode string `json:"stream_mode"`
+	}
+	_ = json.NewDecoder(setModeResp.Body).Decode(&setModeData)
+	setModeResp.Body.Close()
+	if setModeResp.StatusCode != http.StatusOK || setModeData.StreamMode != "non_stream" {
+		t.Fatalf("settings stream_mode patch failed: status=%d mode=%q", setModeResp.StatusCode, setModeData.StreamMode)
+	}
+	badModeResp := adminDo(http.MethodPatch, "/api/console/settings", map[string]any{"stream_mode": "sometimes"})
+	badModeResp.Body.Close()
+	if badModeResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid stream_mode, got %d", badModeResp.StatusCode)
+	}
+	resetModeResp := adminDo(http.MethodPatch, "/api/console/settings", map[string]any{"stream_mode": "auto"})
+	resetModeResp.Body.Close()
+	if resetModeResp.StatusCode != http.StatusOK {
+		t.Fatalf("reset stream_mode failed: %d", resetModeResp.StatusCode)
+	}
+
 	// 3b. Dynamic model catalog: with 0 accounts, /v1/models and admin overview must return empty
 	emptyModelsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/models", nil)
 	emptyModelsReq.Header.Set("Authorization", "Bearer "+keyData.Plaintext)

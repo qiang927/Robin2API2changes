@@ -22,6 +22,18 @@ import (
 
 const maxRawRequestBody = 32 * 1024 * 1024
 
+// shouldStream resolves the client's stream flag against the admin response-mode setting.
+func (s *Server) shouldStream(requested bool) bool {
+	switch s.Engine.Store.Settings().StreamMode {
+	case store.StreamModeStream:
+		return true
+	case store.StreamModeNonStream:
+		return false
+	default:
+		return requested
+	}
+}
+
 // ActiveModelDetail describes a model currently available given enabled accounts and rules.
 type ActiveModelDetail struct {
 	ID               string `json:"id"`
@@ -335,7 +347,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	storeDisabled := req.Store != nil && !*req.Store
-	s.logInfo("OpenAI", "POST /v1/chat/completions model=%s stream=%v tools=%d key=%s", spec.ID, req.Stream, len(req.Tools), keyRec.Name)
+	stream := s.shouldStream(req.Stream)
+	s.logInfo("OpenAI", "POST /v1/chat/completions model=%s stream=%v tools=%d key=%s", spec.ID, stream, len(req.Tools), keyRec.Name)
 	turnReq := engine.TurnRequest{
 		OwnerID:        keyRec.ID,
 		Partition:      "chat",
@@ -358,7 +371,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	created := time.Now().Unix()
 	reqStart := time.Now()
 
-	if !req.Stream {
+	if !stream {
 		kw, stopKA := newNonstreamKeepalive(w)
 		defer stopKA()
 

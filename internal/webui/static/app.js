@@ -907,6 +907,7 @@
   }
 
   function renderSettings(s) {
+    $('setStreamMode').value = s.stream_mode || 'auto';
     $('setPrefixCache').checked = Boolean(s.prefix_cache_enabled);
     $('setMaxConc').value = s.max_concurrent ?? 12;
     $('setQueueWait').value = s.queue_wait_ms ?? 0;
@@ -1088,6 +1089,7 @@
       await api('/api/console/settings', {
         method: 'PATCH',
         body: JSON.stringify({
+          stream_mode: $('setStreamMode').value,
           prefix_cache_enabled: $('setPrefixCache').checked,
           max_concurrent: Number($('setMaxConc').value),
           queue_wait_ms: Number($('setQueueWait').value),

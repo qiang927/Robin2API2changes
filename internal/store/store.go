@@ -83,6 +83,7 @@ type APIKeyRecord struct {
 // Settings holds runtime-configurable gateway options persisted to state.
 type Settings struct {
 	Host                    string            `json:"host"`
+	StreamMode              string            `json:"stream_mode"` // auto | stream | non_stream
 	Port                    int               `json:"port"`
 	LogLevel                string            `json:"log_level"`
 	MaxConcurrent           int               `json:"max_concurrent"`
@@ -133,6 +134,7 @@ type PersistedState struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Host:                    "127.0.0.1",
+		StreamMode:              StreamModeAuto,
 		Port:                    8787,
 		LogLevel:                "info",
 		MaxConcurrent:           12,
@@ -284,8 +286,28 @@ func (s *Store) DataDir() string {
 	return s.dir
 }
 
+const (
+	StreamModeAuto      = "auto"
+	StreamModeStream    = "stream"
+	StreamModeNonStream = "non_stream"
+)
+
+// ValidStreamMode reports whether s is one of the supported response modes.
+func ValidStreamMode(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case StreamModeAuto, StreamModeStream, StreamModeNonStream:
+		return true
+	default:
+		return false
+	}
+}
+
 func normalizeSettings(cfg *Settings) {
 	def := DefaultSettings()
+	cfg.StreamMode = strings.ToLower(strings.TrimSpace(cfg.StreamMode))
+	if !ValidStreamMode(cfg.StreamMode) {
+		cfg.StreamMode = StreamModeAuto
+	}
 	if strings.TrimSpace(cfg.Host) == "" {
 		cfg.Host = def.Host
 	}
