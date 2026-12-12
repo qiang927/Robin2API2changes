@@ -69,10 +69,15 @@ func isGatewayAlive(origin string) bool {
 }
 
 func runOfflineLogin(ctx context.Context, dataDir, proxyURL string, acceptTerms bool, stdin io.Reader, stdout io.Writer) error {
-	st, err := store.Open(dataDir, os.Getenv("ROBIN_ADMIN_PASSWORD"))
+	st, err := store.OpenWithOptions(store.Options{
+		DataDir:       dataDir,
+		AdminPassword: os.Getenv("ROBIN_ADMIN_PASSWORD"),
+		KV:            store.KVConfigFromEnv(),
+	})
 	if err != nil {
 		return fmt.Errorf("open store: %w", err)
 	}
+	defer func() { _ = st.Close() }()
 	cfg := st.Settings()
 	if proxyURL == "" {
 		proxyURL = cfg.OutboundProxy

@@ -271,6 +271,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"today_requests":   todayReqs,
 		"total_requests":   totalReqs,
 		"settings":         cfg,
+		"storage":          s.Engine.Store.StorageStatus(),
 		"accounts":         pubAccs,
 		"api_keys":         s.Engine.Store.ListAPIKeys(),
 		"queue":            s.Engine.Queue.Snapshot(),

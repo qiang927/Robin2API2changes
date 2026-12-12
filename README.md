@@ -5,7 +5,7 @@
 > **⚠️ 重要合规提示**：本项目仅限个人学习与技术研究使用，严禁用于任何商业售卖、API 转售、有偿代搭、代充代刷、公开/收费共享池或任何违反上游平台服务条款与法律法规的用途。下载、编译或使用本项目即表示您已阅读并同意文末[免责声明](#免责声明)。
 
 - **作者**：`VILK`
-- **版本**：`v1.1.0`
+- **版本**：`v1.2.0`
 - **许可证**：[MIT License](LICENSE)（Copyright © 2026 VILK）
 - **技术栈**：Go 1.24+ 纯标准库（零第三方运行时依赖，不启用 CGO，单页控制台使用 `go:embed` 内嵌）
 
@@ -29,6 +29,9 @@
 - **内嵌单页 Web 管理台**
   - 提供「暗夜赛博（默认）」「暖纸浅色」「奶油复古」三套主题一键切换（`localStorage` 持久化），覆盖「系统概览」「账号管理」「模型列表」「API 密钥」「运行日志」「系统设置」六大模块。
   - 支持一键并发刷新全部账号额度、查看周额度明细弹窗、四级内存日志实时检索与代理连通性测速。
+- **容器部署与可选 Cloudflare KV 持久化**
+  - 提供多阶段构建的 `Dockerfile`、`docker-compose.yml` 与 Render `render.yaml`：非 root 运行、`/data` 数据卷、内置 `/healthz` 健康检查。
+  - 可选 Cloudflare KV 作为持久化后端，适配无状态容器平台（Render 免费实例、Cloud Run、Fly Machines 等）；本地 `state.json` 作为写穿镜像，KV 为空时自动迁移，读取失败时自动降级为仅本地写入。
 
 ---
 
@@ -57,17 +60,73 @@ GOOS=linux   GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o r
 GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o robin2api ./cmd/robin2api
 ```
 
+### 方式三：Docker / Docker Compose
+
+```bash
+# 直接构建并运行（数据保存在命名卷 robin-data 中）
+docker build -t robin2api:1.2.0 .
+docker run -d --name robin2api \
+  -p 8787:8787 \
+  -v robin-data:/data \
+  -e ROBIN_ADMIN_PASSWORD=请替换为强密码 \
+  robin2api:1.2.0
+
+# 或者用 Compose（复制环境变量模板后按需修改）
+cp .env.example .env
+docker compose up -d --build
+```
+
+- 镜像内固定 `ROBIN_HOST=0.0.0.0`，数据目录为 `/data`，以 UID `10001` 的非 root 用户运行。
+- 健康检查探测 `http://127.0.0.1:<端口>/healthz`；升级时执行 `docker compose build --pull && docker compose up -d`，命名卷会保留状态。
+- 容器默认读取 `ROBIN_PORT`，其次读取 PaaS 平台注入的 `PORT`（Render / Cloud Run 等），都未设置时使用 `8787`。
+- 仓库自带 `render.yaml`：在 Render 选择 **New → Blueprint** 指向本仓库即可；Render 免费实例的磁盘是临时的，请务必按下文启用 Cloudflare KV。
+
 ### 常用环境变量
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
-| `ROBIN_HOST` | `127.0.0.1` | 监听地址 |
+| `ROBIN_HOST` | `127.0.0.1` | 监听地址（容器内为 `0.0.0.0`） |
 | `ROBIN_PORT` | `8787` | 监听端口 |
-| `ROBIN_DATA_DIR` | `./data` | 配置与账号状态持久化目录 |
+| `PORT` | 空 | PaaS 平台注入的端口，优先级低于 `ROBIN_PORT` |
+| `ROBIN_DATA_DIR` | `./data` | 配置与账号状态持久化目录（容器内为 `/data`） |
 | `ROBIN_ADMIN_PASSWORD` | 空（首次网页设置） | 可选预设管理台登录密码 |
 | `ROBIN_OAUTH_CLIENT_ID` | 内置默认值（可选环境变量或 `config.json` 覆盖） | 可选自定义 Google OAuth Client ID |
 | `ROBIN_OAUTH_CLIENT_SECRET` | 内置默认值（可选环境变量或 `config.json` 覆盖） | 可选自定义 Google OAuth Client Secret |
+| `CF_ACCOUNT_ID` | 空 | Cloudflare 账号 ID（与下面两项同时提供才启用 KV） |
+| `CF_KV_NAMESPACE_ID` | 空 | Cloudflare KV Namespace ID |
+| `CF_KV_API_TOKEN` | 空 | Cloudflare API Token，需 `Account → Workers KV Storage → Edit` 权限 |
+| `CF_KV_KEY` | `robin2api/state.json` | KV 中的状态键名 |
+| `CF_KV_DEBOUNCE_MS` | `60000` | KV 快照合并写入间隔（毫秒，范围 1000–600000） |
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | 空 | 可选环境变量代理（优先级低于网页手动代理） |
+
+### Cloudflare KV 持久化（可选）
+
+适用于数据盘会在重启/重新部署后丢失的平台，或希望把账号池与密钥集中保存在 Cloudflare 上的场景。未设置三项 `CF_*` 变量时，网关完全使用本地文件，行为与旧版本一致。
+
+1. 创建 KV Namespace（任选其一）：
+   ```bash
+   npx wrangler kv namespace create robin2api
+   ```
+   或在 Cloudflare Dashboard → **Workers & Pages → KV → Create namespace**，记下 Namespace ID。
+2. 创建 API Token：**My Profile → API Tokens → Create Token**，权限选择 `Account → Workers KV Storage → Edit`，并限定到目标账号；记下 Token 与 Account ID。
+3. 配置环境变量（Docker Compose 可写入 `.env`）：
+   ```bash
+   CF_ACCOUNT_ID=你的账号ID
+   CF_KV_NAMESPACE_ID=你的NamespaceID
+   CF_KV_API_TOKEN=你的APIToken
+   CF_KV_KEY=robin2api/state.json        # 可选
+   CF_KV_DEBOUNCE_MS=60000               # 可选
+   ```
+4. 重启服务。管理台「系统概览 → 运行指标 → 状态存储」会显示当前存储模式与最近同步时间。
+
+工作方式与注意事项：
+
+- **启动以 KV 为准**：KV 中已有状态时覆盖本地 `state.json`；KV 为空时把本地状态迁移上去，因此对已有部署开启 KV 不会丢账号。
+- **失败安全**：如果启动时读取 KV 失败或内容无法解析，网关保留本地状态并停用远端写入（管理台显示「KV 已降级」），不会用空状态覆盖 KV。
+- **写入合并**：每次变更先原子写本地文件，再按 `CF_KV_DEBOUNCE_MS` 合并为整份快照写入 KV；正常退出（SIGTERM / Ctrl+C）会立即补写最后一次快照。
+- **免费额度**：Cloudflare KV 免费计划约 1000 次写/天。默认 60 秒合并意味着持续有流量时最多约 1440 次/天，实际个人使用通常远低于此；若接近上限可调大 `CF_KV_DEBOUNCE_MS`。
+- **单实例写入**：状态以整份快照最后写入者为准，请不要让多个实例共用同一个 `CF_KV_KEY`；离线 `robin2api login` 也会读写 KV，写入后请重启运行中的实例（或优先使用管理台在线添加账号）。
+- **敏感数据**：KV 中的快照包含 Google refresh token、`vk-` API 密钥明文（管理台复制用）与管理员密码哈希，请限制 Namespace 与 Token 的访问权限。Cloudflare 会对静态数据加密，但这不等同于端到端加密。
 
 ### 接口调用示例
 

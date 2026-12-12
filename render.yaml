@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: robin2api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Render injects PORT; the gateway prefers ROBIN_PORT, then PORT.
+      - key: ROBIN_HOST
+        value: 0.0.0.0
+      # Render free services have ephemeral disks: enable Cloudflare KV below
+      # so accounts and API keys survive redeploys and idle spin-downs.
+      - key: ROBIN_DATA_DIR
+        value: /data
+      - key: ROBIN_ADMIN_PASSWORD
+        sync: false
+      - key: CF_ACCOUNT_ID
+        sync: false
+      - key: CF_KV_NAMESPACE_ID
+        sync: false
+      - key: CF_KV_API_TOKEN
+        sync: false
+      - key: CF_KV_KEY
+        value: robin2api/state.json
+      - key: CF_KV_DEBOUNCE_MS
+        value: "60000"

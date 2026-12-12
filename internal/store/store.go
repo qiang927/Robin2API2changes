@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,21 +51,21 @@ type AccountRecord struct {
 
 // PublicAccountView strips sensitive tokens for safe JSON rendering in Admin UI and APIs.
 type PublicAccountView struct {
-	ID            string                       `json:"id"`
-	Email         string                       `json:"email"`
-	Label         string                       `json:"label"`
-	Enabled       bool                         `json:"enabled"`
-	HasRefresh    bool                         `json:"has_refresh"`
-	ExpiresAt     int64                        `json:"expires_at_ms"`
-	CreatedAt     string                       `json:"created_at"`
-	UpdatedAt     string                       `json:"updated_at"`
-	Subscription  oauth.SubscriptionInfo       `json:"subscription"`
-	Terms         oauth.TermsInfo              `json:"terms"`
-	Quota         oauth.QuotaInfo              `json:"quota"`
-	ModelStates   map[string]ModelVerification `json:"model_states"`
-	LastErrorCode string                       `json:"last_error_code,omitempty"`
-	LastErrorAt   int64                        `json:"last_error_at,omitempty"`
-	NeedsReconnect bool                        `json:"needs_reconnect"`
+	ID             string                       `json:"id"`
+	Email          string                       `json:"email"`
+	Label          string                       `json:"label"`
+	Enabled        bool                         `json:"enabled"`
+	HasRefresh     bool                         `json:"has_refresh"`
+	ExpiresAt      int64                        `json:"expires_at_ms"`
+	CreatedAt      string                       `json:"created_at"`
+	UpdatedAt      string                       `json:"updated_at"`
+	Subscription   oauth.SubscriptionInfo       `json:"subscription"`
+	Terms          oauth.TermsInfo              `json:"terms"`
+	Quota          oauth.QuotaInfo              `json:"quota"`
+	ModelStates    map[string]ModelVerification `json:"model_states"`
+	LastErrorCode  string                       `json:"last_error_code,omitempty"`
+	LastErrorAt    int64                        `json:"last_error_at,omitempty"`
+	NeedsReconnect bool                         `json:"needs_reconnect"`
 }
 
 // APIKeyRecord stores a client bearer token (hash for auth + secret for local admin re-copy).
@@ -152,11 +153,32 @@ type Store struct {
 	filePath string
 	state    PersistedState
 	initPass string // non-empty only when freshly bootstrapped
+
+	kv         *kvSync
+	kvCfg      *KVConfig
+	kvWritable bool
+	kvInitErr  string
 }
 
-// Open loads or initializes the state store inside dir.
+// Options configures Store initialization. KV is optional; when nil the store
+// uses local files only.
+type Options struct {
+	DataDir       string
+	AdminPassword string
+	KV            *KVConfig
+}
+
+// Open loads or initializes the state store inside dir using local files only.
 func Open(dir string, envAdminPassword string) (*Store, error) {
-	if strings.TrimSpace(dir) == "" {
+	return OpenWithOptions(Options{DataDir: dir, AdminPassword: envAdminPassword})
+}
+
+// OpenWithOptions loads or initializes the store, optionally backed by
+// Cloudflare KV. KV failures never abort startup: the gateway keeps serving on
+// the local mirror and disables remote writes instead of risking data loss.
+func OpenWithOptions(opts Options) (*Store, error) {
+	dir := strings.TrimSpace(opts.DataDir)
+	if dir == "" {
 		dir = "./data"
 	}
 	absDir, err := filepath.Abs(dir)
@@ -183,30 +205,48 @@ func Open(dir string, envAdminPassword string) (*Store, error) {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("store: read state: %w", err)
 		}
-		if pass := strings.TrimSpace(envAdminPassword); pass != "" {
-			s.setAdminPasswordLocked(pass)
-		}
-		if err := s.saveLocked(); err != nil {
+		if err := s.saveLocalLocked(); err != nil {
 			return nil, err
 		}
-		return s, nil
+	} else {
+		if err := json.Unmarshal(raw, &s.state); err != nil {
+			return nil, fmt.Errorf("store: decode state.json: %w", err)
+		}
+		normalizeState(&s.state)
 	}
 
-	if err := json.Unmarshal(raw, &s.state); err != nil {
-		return nil, fmt.Errorf("store: decode state.json: %w", err)
+	if opts.KV != nil {
+		if err := s.initKV(opts.KV); err != nil {
+			log.Printf("store: Cloudflare KV unavailable: %v (keeping local state; remote writes disabled)", err)
+			s.kvCfg = opts.KV.normalized()
+			s.kvInitErr = err.Error()
+		}
 	}
-	if s.state.Accounts == nil {
-		s.state.Accounts = make(map[string]*AccountRecord)
-	}
-	if s.state.APIKeys == nil {
-		s.state.APIKeys = make(map[string]*APIKeyRecord)
-	}
-	normalizeSettings(&s.state.Settings)
-	if envAdminPassword != "" {
-		s.setAdminPasswordLocked(strings.TrimSpace(envAdminPassword))
-		_ = s.saveLocked()
+
+	if pass := strings.TrimSpace(opts.AdminPassword); pass != "" {
+		s.setAdminPasswordLocked(pass)
+		if err := s.saveLocked(); err != nil {
+			if s.kv != nil {
+				_ = s.kv.close(5 * time.Second)
+				s.kv = nil
+			}
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+func normalizeState(st *PersistedState) {
+	if st.Version == 0 {
+		st.Version = 1
+	}
+	if st.Accounts == nil {
+		st.Accounts = make(map[string]*AccountRecord)
+	}
+	if st.APIKeys == nil {
+		st.APIKeys = make(map[string]*APIKeyRecord)
+	}
+	normalizeSettings(&st.Settings)
 }
 
 // NeedsSetup reports true when no admin password has been configured yet (first-run Web UI wizard).
@@ -683,6 +723,25 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return fmt.Errorf("store: marshal state: %w", err)
 	}
+	if err := s.writeFileLocked(data); err != nil {
+		return err
+	}
+	if s.kv != nil && s.kvWritable {
+		s.kv.schedule(data)
+	}
+	return nil
+}
+
+// saveLocalLocked writes the local JSON mirror without touching Cloudflare KV.
+func (s *Store) saveLocalLocked() error {
+	data, err := json.MarshalIndent(&s.state, "", "  ")
+	if err != nil {
+		return fmt.Errorf("store: marshal state: %w", err)
+	}
+	return s.writeFileLocked(data)
+}
+
+func (s *Store) writeFileLocked(data []byte) error {
 	tmp := s.filePath + ".tmp." + randomHex(4)
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("store: write temp file: %w", err)
@@ -692,6 +751,19 @@ func (s *Store) saveLocked() error {
 		return fmt.Errorf("store: atomic rename: %w", err)
 	}
 	return nil
+}
+
+// Close flushes any pending Cloudflare KV snapshot and stops background
+// persistence. It is safe to call on a store without a KV backend.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	kv := s.kv
+	s.kv = nil
+	s.mu.Unlock()
+	if kv == nil {
+		return nil
+	}
+	return kv.close(10 * time.Second)
 }
 
 func cloneAccount(a *AccountRecord) *AccountRecord {

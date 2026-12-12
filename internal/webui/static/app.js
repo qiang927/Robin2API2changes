@@ -401,6 +401,17 @@
       : '已关闭';
     const proxyUrl = (overview.settings && overview.settings.outbound_proxy) || '';
     $('ovProxy').textContent = overview.effective_proxy || (proxyUrl ? `代理（${proxyUrl}）` : '直连');
+    const storage = overview.storage || { mode: 'local' };
+    if (storage.mode === 'cloudflare-kv') {
+      $('ovStorage').textContent = storage.writable ? 'Cloudflare KV' : 'KV 已降级';
+      const syncAt = storage.last_sync_at ? `最近同步：${storage.last_sync_at}` : '尚未同步';
+      $('ovStorage').title = storage.writable
+        ? `KV key：${storage.key || '-'}；${syncAt}`
+        : `KV key：${storage.key || '-'}；原因：${storage.last_error || '只读模式'}`;
+    } else {
+      $('ovStorage').textContent = '本地文件';
+      $('ovStorage').title = '数据保存在本地 data 目录的 state.json';
+    }
 
     // 卡片 3: 最近配额与异常监控
     $('ovErrCnt').textContent = String(ls.error_count || 0);

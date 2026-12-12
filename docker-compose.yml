@@ -1,0 +1,33 @@
+services:
+  robin2api:
+    build: .
+    image: robin2api:1.2.0
+    container_name: robin2api
+    restart: unless-stopped
+    ports:
+      - "${ROBIN_PORT:-8787}:${ROBIN_PORT:-8787}"
+    environment:
+      ROBIN_HOST: 0.0.0.0
+      ROBIN_PORT: ${ROBIN_PORT:-8787}
+      ROBIN_DATA_DIR: /data
+      ROBIN_ADMIN_PASSWORD: ${ROBIN_ADMIN_PASSWORD:-}
+      ROBIN_LOG_LEVEL: ${ROBIN_LOG_LEVEL:-info}
+      TZ: ${TZ:-Asia/Shanghai}
+      # Optional Cloudflare KV persistence. Leave the three values empty to
+      # keep state on the local volume only.
+      CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
+      CF_KV_NAMESPACE_ID: ${CF_KV_NAMESPACE_ID:-}
+      CF_KV_API_TOKEN: ${CF_KV_API_TOKEN:-}
+      CF_KV_KEY: ${CF_KV_KEY:-robin2api/state.json}
+      CF_KV_DEBOUNCE_MS: ${CF_KV_DEBOUNCE_MS:-60000}
+    volumes:
+      - robin-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:${ROBIN_PORT:-8787}/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  robin-data:

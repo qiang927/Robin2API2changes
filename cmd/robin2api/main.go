@@ -80,16 +80,26 @@ func runStatus(args []string) {
 	dataDir := fs.String("data-dir", envStr("ROBIN_DATA_DIR", "./data"), "State directory")
 	_ = fs.Parse(args)
 
-	st, err := store.Open(*dataDir, "")
+	st, err := store.OpenWithOptions(store.Options{
+		DataDir:       *dataDir,
+		AdminPassword: "",
+		KV:            store.KVConfigFromEnv(),
+	})
 	if err != nil {
 		log.Printf("failed to read store: %v", err)
 		os.Exit(1)
 	}
+	defer func() { _ = st.Close() }()
 	cfg := st.Settings()
 	accs := st.PublicAccounts()
 	keys := st.ListAPIKeys()
 	fmt.Printf("Robin2API v%s\n", gateway.Version)
 	fmt.Printf("Data Dir:     %s\n", st.DataDir())
+	if kv := st.StorageStatus(); kv.Mode == "cloudflare-kv" {
+		fmt.Printf("Storage:      Cloudflare KV (key=%s, writable=%v)\n", kv.Key, kv.Writable)
+	} else {
+		fmt.Printf("Storage:      local file\n")
+	}
 	fmt.Printf("Listen:       %s:%d\n", cfg.Host, cfg.Port)
 	fmt.Printf("Prefix-Cache: %v\n", cfg.PrefixCacheEnabled)
 	fmt.Printf("Accounts:     %d\n", len(accs))
@@ -112,10 +122,19 @@ func runServe(args []string) error {
 		return err
 	}
 
-	st, err := store.Open(*dataDirFlag, os.Getenv("ROBIN_ADMIN_PASSWORD"))
+	st, err := store.OpenWithOptions(store.Options{
+		DataDir:       *dataDirFlag,
+		AdminPassword: os.Getenv("ROBIN_ADMIN_PASSWORD"),
+		KV:            store.KVConfigFromEnv(),
+	})
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if cerr := st.Close(); cerr != nil {
+			log.Printf("store shutdown: %v", cerr)
+		}
+	}()
 
 	cfg, err := st.UpdateSettings(func(s *store.Settings) error {
 		if h := strings.TrimSpace(*hostFlag); h != "" {
@@ -126,6 +145,11 @@ func runServe(args []string) error {
 		if *portFlag > 0 {
 			s.Port = *portFlag
 		} else if ep := strings.TrimSpace(os.Getenv("ROBIN_PORT")); ep != "" {
+			if p, err := strconv.Atoi(ep); err == nil && p >= 1 && p <= 65535 {
+				s.Port = p
+			}
+		} else if ep := strings.TrimSpace(os.Getenv("PORT")); ep != "" {
+			// PaaS platforms (Render, Cloud Run, Fly) inject PORT.
 			if p, err := strconv.Atoi(ep); err == nil && p >= 1 && p <= 65535 {
 				s.Port = p
 			}
@@ -203,6 +227,15 @@ func runServe(args []string) error {
 	})
 
 	logger.Info("Startup", "版本: v%s | 数据目录: %s | 日志级别: %s", gateway.Version, st.DataDir(), cfg.LogLevel)
+	if kv := st.StorageStatus(); kv.Mode == "cloudflare-kv" {
+		if kv.Writable {
+			logger.Info("Startup", "状态存储: Cloudflare KV (key=%s, namespace=%s)", kv.Key, kv.Namespace)
+		} else {
+			logger.Warn("Startup", "状态存储: Cloudflare KV 只读降级 (原因: %s)，远端写入已停用", kv.LastError)
+		}
+	} else {
+		logger.Info("Startup", "状态存储: 本地文件 %s/state.json", st.DataDir())
+	}
 	logger.Info("Startup", "账号池已加载 %d 个账号（当前启用 %d 个）", len(allAccs), readyAccs)
 	if cfg.OutboundProxy != "" {
 		logger.Info("Startup", "已配置全局出站代理: %s", cfg.OutboundProxy)
