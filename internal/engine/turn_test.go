@@ -517,3 +517,19 @@ func TestHydrogenCompatibilityAliasesRouteToHeliumMode(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyModelAttributionAllowsHeliumResolvedMode6(t *testing.T) {
+	spec, ok := CanonicalModel("gemini-helium-low")
+	if !ok {
+		t.Fatal("gemini-helium-low missing from canonical map")
+	}
+	if err := verifyModelAttribution(spec, 1, "Gemini Helium"); err != nil {
+		t.Fatalf("expected mode 1 to pass: %v", err)
+	}
+	if err := verifyModelAttribution(spec, 6, "Gemini Helium"); err != nil {
+		t.Fatalf("expected upstream resolved mode 6 to pass for Helium: %v", err)
+	}
+	if err := verifyModelAttribution(spec, 3, "Gemini Neon"); err == nil {
+		t.Fatal("expected mismatched mode 3 to be rejected")
+	}
+}

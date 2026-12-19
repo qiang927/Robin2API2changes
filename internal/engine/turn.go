@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -818,12 +819,19 @@ readLoop:
 					}
 				}
 
+				// 设置 ROBIN_DEBUG_UPSTREAM=1 时打印上游响应元数据，便于确认模型归属与降级原因。
+				if os.Getenv("ROBIN_DEBUG_UPSTREAM") != "" && (gf.ResolvedModeCategory != nil || gf.Attribution != "" || gf.Fallback != nil || gf.DowngradeCode != nil || gf.ModeVariantID != "" || gf.RoutingVariantID != "") {
+					fmt.Fprintf(os.Stderr, "[robin-upstream] account=%s model=%s conv=%s requested_mode=%d resolved_mode=%d attr=%q thinking=%d fallback=%d downgrade=%d mode_variant=%q routing_variant=%q completed=%v\n",
+						acc.ID, spec.ID, gf.ConversationID, spec.ModeCategory, derefUint64(gf.ResolvedModeCategory), gf.Attribution,
+						derefUint64(gf.ThinkingLevel), derefUint64(gf.Fallback), derefUint64(gf.DowngradeCode), gf.ModeVariantID, gf.RoutingVariantID, gf.Completed)
+				}
+
 				// 对固定模型执行严格的模式编号与归属校验。
 				if spec.ModeCategory >= 0 && observedMode != nil {
 					if err := verifyModelAttribution(spec, *observedMode, observedAttr); err != nil && !responseStarted {
 						return nil, err
 					}
-					if *observedMode == uint64(spec.ModeCategory) {
+					if modelModeMatches(spec, *observedMode) {
 						verifiedModel = true
 					}
 				}
@@ -1094,9 +1102,31 @@ readLoop:
 	}, nil
 }
 
+func derefUint64(p *uint64) uint64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// modelModeMatches 判断上游实际解析的模式是否与请求模型兼容。
+// Robin 上游已将 FAST/Helium 的旧模式 1 归一为模式 6，因此 Helium 请求允许收到 6。
+func modelModeMatches(spec ModelSpec, observedMode uint64) bool {
+	if spec.ModeCategory < 0 {
+		return true
+	}
+	if observedMode == uint64(spec.ModeCategory) {
+		return true
+	}
+	if spec.ModeCategory == 1 && observedMode == 6 {
+		return true
+	}
+	return false
+}
+
 func verifyModelAttribution(spec ModelSpec, observedMode uint64, attribution string) *TurnError {
 	// 对固定模型校验上游返回的模式编号，避免静默降级到其他模型档位。
-	if spec.ModeCategory >= 0 && observedMode != uint64(spec.ModeCategory) {
+	if !modelModeMatches(spec, observedMode) {
 		return &TurnError{
 			Code:    "ROBIN_MODEL_DRIFT_REJECTED",
 			Status:  502,
