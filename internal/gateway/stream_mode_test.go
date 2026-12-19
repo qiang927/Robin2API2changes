@@ -192,6 +192,11 @@ func decodeTurnFields(t *testing.T, body []byte) (thinking, mode uint64) {
 	if err != nil {
 		t.Fatalf("decode mode: %v", err)
 	}
+	if tempField, err := wire.FindOne(fields, 31, wire.WireVarint); err != nil {
+		t.Fatalf("find temporary chat field 31: %v", err)
+	} else if tempField != nil {
+		t.Fatal("normal turn must omit field 31 (TemporaryChat), otherwise upstream forces mode 6")
+	}
 	return thinking, mode
 }
 
@@ -203,10 +208,10 @@ func TestGatewayModelSuffixReachesUpstreamThinkingField(t *testing.T) {
 		wantLevel uint64
 		wantMode  uint64
 	}{
-		{model: "gemini-helium-low", wantModel: "gemini-helium-low", wantLevel: 0, wantMode: 6},
-		{model: "gemini-helium-medium", wantModel: "gemini-helium-medium", wantLevel: 1, wantMode: 6},
-		{model: "gemini-helium-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 6},
-		{model: "gemini-hydrogen-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 6},
+		{model: "gemini-helium-low", wantModel: "gemini-helium-low", wantLevel: 0, wantMode: 1},
+		{model: "gemini-helium-medium", wantModel: "gemini-helium-medium", wantLevel: 1, wantMode: 1},
+		{model: "gemini-helium-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
+		{model: "gemini-hydrogen-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
 		{model: "gemini-neon-low", wantModel: "gemini-neon-low", wantLevel: 0, wantMode: 3},
 		{model: "gemini-neon-high", wantModel: "gemini-neon-high", wantLevel: 2, wantMode: 3},
 		{model: "gemini-carbon-high", wantModel: "gemini-carbon-high", wantLevel: 2, wantMode: 8},

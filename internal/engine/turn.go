@@ -67,12 +67,12 @@ func makeThinkingSpec(id, label string, mode, ctxWin, maxOut int, level int) Mod
 
 // ModelCatalog 定义 Robin2API 对外暴露的 10 个模型：
 // Auto + Helium/Neon/Carbon 三档模型各自的 low/medium/high 思考档。
-// Robin 当前将 Helium 解析为固定模式类别 6；旧的模式 1 已不再代表 Helium。
+// Robin 的 FAST 模式类别为 1；原 Hydrogen 槽位现由 Helium 承接。
 var ModelCatalog = []ModelSpec{
 	makeModelSpec("gemini-auto", "Gemini Auto", -1, 128000, 8192, false),
-	makeThinkingSpec("gemini-helium-low", "Gemini Helium · Low", 6, 512000, 16384, 0),
-	makeThinkingSpec("gemini-helium-medium", "Gemini Helium · Medium", 6, 512000, 16384, 1),
-	makeThinkingSpec("gemini-helium-high", "Gemini Helium · High", 6, 512000, 16384, 2),
+	makeThinkingSpec("gemini-helium-low", "Gemini Helium · Low", 1, 512000, 16384, 0),
+	makeThinkingSpec("gemini-helium-medium", "Gemini Helium · Medium", 1, 512000, 16384, 1),
+	makeThinkingSpec("gemini-helium-high", "Gemini Helium · High", 1, 512000, 16384, 2),
 	makeThinkingSpec("gemini-neon-low", "Gemini Neon · Low", 3, 512000, 16384, 0),
 	makeThinkingSpec("gemini-neon-medium", "Gemini Neon · Medium", 3, 512000, 16384, 1),
 	makeThinkingSpec("gemini-neon-high", "Gemini Neon · High", 3, 512000, 16384, 2),
@@ -107,7 +107,7 @@ var modelSpecMap = func() map[string]ModelSpec {
 	return m
 }()
 
-// Helium 接替 Hydrogen 后使用 Robin 模式类别 6。
+// Helium 接替 Hydrogen 后继续使用 Robin FAST 模式 1。
 // 兼容名称在解析时归一到正式档位，确保响应、缓存和模型验证记录使用同一个 Helium ID。
 var heliumCompatibilityAliases = map[string]string{
 	"gemini-helium":          "gemini-helium-high",
@@ -572,7 +572,9 @@ func (e *Engine) runSingleAttempt(
 		smartSelect = true
 	}
 
-	tempChat := !req.NativeYoutube
+	// Google 上游将 TemporaryChat (字段 31=1) 强锁为 mode 6 (Flash-Lite + thinking=1)，
+	// 覆盖请求中指定的 mode；普通对话必须省略字段 31，回合结束后再异步清理会话。
+	tempChat := false
 	wireBody, err := wire.BuildTurnWire(wire.TurnOptions{
 		UserText:            promptText,
 		SystemText:          sysText,
@@ -1045,17 +1047,9 @@ readLoop:
 		})
 	}
 
-	// 回合结束后清理非临时媒体分析会话。
-	if req.NativeYoutube && lastConvID != "" {
-		go func(tok, cid string) {
-			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cleanCancel()
-			_ = e.RPC.DeleteConversation(cleanCtx, tok, cid)
-		}(token, lastConvID)
-	}
-
 	// 仅在流干净结束且未发生幻觉抑制时提交前缀缓存游标。
 	savedBytes := int64(0)
+	keptForPrefixCache := false
 	if plan.Eligible && lastContHandle != nil && !splitter.Suppressed() {
 		asstMsg := cache.ChatMessage{Role: "assistant", Content: finalText, ToolCalls: toolCalls}
 		nextHash := plan.ComputeNextPrefixHash(asstMsg)
@@ -1063,14 +1057,35 @@ readLoop:
 			if diff := int64(plan.FullPromptChars - plan.DeltaPromptChars); diff > 0 {
 				savedBytes = diff
 			}
-			_ = lease.Commit(nextHash, lastContHandle.ConversationID, lastContHandle.RawBytes, savedBytes)
+			if lease.Commit(nextHash, lastContHandle.ConversationID, lastContHandle.RawBytes, savedBytes) {
+				keptForPrefixCache = true
+			}
 		} else if plan.CanSeed && e.Store.Settings().PrefixCacheEnabled {
 			if e.PrefixCache.SaveTurnCursor(req.OwnerID, req.Partition, acc.ID, nextHash, lastContHandle.ConversationID, lastContHandle.RawBytes, seedGuard) {
+				keptForPrefixCache = true
 				if prefixState == "miss" {
 					prefixState = "seed"
 				}
 			}
 		}
+	}
+
+	// 非续聊的一次性会话在回合结束后异步清理，避免普通请求塞满上游历史列表。
+	if !keptForPrefixCache && lastConvID != "" && e.RPC != nil {
+		rpcClient := e.RPC
+		if rpcClient.Origin == "" && e.RobinOrigin != "" && e.RobinOrigin != wire.RobinOrigin {
+			cp := *rpcClient
+			cp.Origin = e.RobinOrigin
+			if e.HTTPClient != nil {
+				cp.HTTPClient = e.HTTPClient
+			}
+			rpcClient = &cp
+		}
+		go func(cli *oauth.RobinRPCClient, tok, cid string) {
+			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cleanCancel()
+			_ = cli.DeleteConversation(cleanCtx, tok, cid)
+		}(rpcClient, token, lastConvID)
 	}
 
 	finishReason := "stop"
@@ -1109,19 +1124,12 @@ func derefUint64(p *uint64) uint64 {
 	return *p
 }
 
-// modelModeMatches 判断上游实际解析的模式是否与请求模型兼容。
-// Helium 的当前模式是 6；同时兼容仍返回旧模式 1 的上游部署。
+// modelModeMatches 判断上游实际解析的模式是否与请求模型一致。
 func modelModeMatches(spec ModelSpec, observedMode uint64) bool {
 	if spec.ModeCategory < 0 {
 		return true
 	}
-	if observedMode == uint64(spec.ModeCategory) {
-		return true
-	}
-	if spec.ModeCategory == 6 && observedMode == 1 {
-		return true
-	}
-	return false
+	return observedMode == uint64(spec.ModeCategory)
 }
 
 func verifyModelAttribution(spec ModelSpec, observedMode uint64, attribution string) *TurnError {

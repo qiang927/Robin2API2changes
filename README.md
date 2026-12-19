@@ -49,7 +49,7 @@
 | `gemini-carbon-low/medium/high` | 深度推理 | Ultra / Ultra Pro（Free/Plus 实测验证后可放行；**Pro 不包含 Carbon**） |
 
 - 思考档位 `low` / `medium` / `high` 分别对应上游 `0` / `1` / `2`；后缀只作为默认值，请求里显式传入 `thinking_level`、`reasoning_effort` 或 Anthropic `thinking` 时以显式值为准。
-- Helium 使用上游模式类别 `6`（字段 47 的值 `6`），Hydrogen 兼容名会自动路由到 Helium。旧的模式 `1` 会被上游按自动模型选择处理，因此不再用于 Helium 请求；网关仍兼容返回旧模式 `1` 的上游部署，同时会拒绝解析到 Neon `3`、Carbon `8` 等其他模型档位。
+- Helium 与已退役的 Hydrogen 共用 Robin FAST 模式（上游字段 47 的值 `1`），因此 Hydrogen 请求会自动路由到 Helium。普通对话必须省略 TemporaryChat 字段 31，否则上游会强锁为模式 `6`（Flash-Lite + thinking=1）并触发模型漂移校验；一次性会话由网关在回合结束后异步清理。
 - 典型账号池：Ultra 看到 10 个模型；Pro 看到 7 个（无 Carbon）；Free 看到 4 个（Auto + Helium 三档）。
 - 兼容入口：`gemini-helium` 默认使用 `high`；旧 ID `gemini-hydrogen` 及 `gemini-hydrogen-low/medium/high` 仍保留相同思考档，解析后归一到对应的 Helium 模型并路由到同一上游模式。`gemini-neon`、`gemini-flash-lite`、`gemini-carbon` 也仍可请求，但这些兼容名称不再出现在模型列表中。
 - 模型别名、单模型启停仍可在管理台配置；禁用旧基础 ID（如 `gemini-neon`）会同时禁用其全部档位变体。
