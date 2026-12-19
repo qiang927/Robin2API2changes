@@ -203,10 +203,10 @@ func TestGatewayModelSuffixReachesUpstreamThinkingField(t *testing.T) {
 		wantLevel uint64
 		wantMode  uint64
 	}{
-		{model: "gemini-helium-low", wantModel: "gemini-helium-low", wantLevel: 0, wantMode: 1},
-		{model: "gemini-helium-medium", wantModel: "gemini-helium-medium", wantLevel: 1, wantMode: 1},
-		{model: "gemini-helium-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
-		{model: "gemini-hydrogen-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
+		{model: "gemini-helium-low", wantModel: "gemini-helium-low", wantLevel: 0, wantMode: 6},
+		{model: "gemini-helium-medium", wantModel: "gemini-helium-medium", wantLevel: 1, wantMode: 6},
+		{model: "gemini-helium-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 6},
+		{model: "gemini-hydrogen-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 6},
 		{model: "gemini-neon-low", wantModel: "gemini-neon-low", wantLevel: 0, wantMode: 3},
 		{model: "gemini-neon-high", wantModel: "gemini-neon-high", wantLevel: 2, wantMode: 3},
 		{model: "gemini-carbon-high", wantModel: "gemini-carbon-high", wantLevel: 2, wantMode: 8},

@@ -508,8 +508,8 @@ func TestHydrogenCompatibilityAliasesRouteToHeliumMode(t *testing.T) {
 		if spec.ID != tc.canonicalID {
 			t.Fatalf("%s: expected canonical ID %s, got %s", tc.id, tc.canonicalID, spec.ID)
 		}
-		if spec.ModeCategory != 1 {
-			t.Fatalf("%s: expected Robin FAST/Helium mode 1, got %d", tc.id, spec.ModeCategory)
+		if spec.ModeCategory != 6 {
+			t.Fatalf("%s: expected Robin Helium mode 6, got %d", tc.id, spec.ModeCategory)
 		}
 		lvl, err := ResolveThinkingLevelFor(spec, nil, "")
 		if err != nil || lvl != tc.level {
@@ -518,16 +518,19 @@ func TestHydrogenCompatibilityAliasesRouteToHeliumMode(t *testing.T) {
 	}
 }
 
-func TestVerifyModelAttributionAllowsHeliumResolvedMode6(t *testing.T) {
+func TestVerifyModelAttributionHeliumModeCompatibility(t *testing.T) {
 	spec, ok := CanonicalModel("gemini-helium-low")
 	if !ok {
 		t.Fatal("gemini-helium-low missing from canonical map")
 	}
-	if err := verifyModelAttribution(spec, 1, "Gemini Helium"); err != nil {
-		t.Fatalf("expected mode 1 to pass: %v", err)
+	if spec.ModeCategory != 6 {
+		t.Fatalf("expected Helium mode 6, got %d", spec.ModeCategory)
 	}
 	if err := verifyModelAttribution(spec, 6, "Gemini Helium"); err != nil {
-		t.Fatalf("expected upstream resolved mode 6 to pass for Helium: %v", err)
+		t.Fatalf("expected mode 6 to pass: %v", err)
+	}
+	if err := verifyModelAttribution(spec, 1, "Gemini Helium"); err != nil {
+		t.Fatalf("expected legacy resolved mode 1 to remain compatible: %v", err)
 	}
 	if err := verifyModelAttribution(spec, 3, "Gemini Neon"); err == nil {
 		t.Fatal("expected mismatched mode 3 to be rejected")

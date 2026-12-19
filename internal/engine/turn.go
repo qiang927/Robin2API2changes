@@ -67,12 +67,12 @@ func makeThinkingSpec(id, label string, mode, ctxWin, maxOut int, level int) Mod
 
 // ModelCatalog 定义 Robin2API 对外暴露的 10 个模型：
 // Auto + Helium/Neon/Carbon 三档模型各自的 low/medium/high 思考档。
-// Robin 的 FAST 模式类别仍为 1；原 Hydrogen 槽位现由 Helium 承接。
+// Robin 当前将 Helium 解析为固定模式类别 6；旧的模式 1 已不再代表 Helium。
 var ModelCatalog = []ModelSpec{
 	makeModelSpec("gemini-auto", "Gemini Auto", -1, 128000, 8192, false),
-	makeThinkingSpec("gemini-helium-low", "Gemini Helium · Low", 1, 512000, 16384, 0),
-	makeThinkingSpec("gemini-helium-medium", "Gemini Helium · Medium", 1, 512000, 16384, 1),
-	makeThinkingSpec("gemini-helium-high", "Gemini Helium · High", 1, 512000, 16384, 2),
+	makeThinkingSpec("gemini-helium-low", "Gemini Helium · Low", 6, 512000, 16384, 0),
+	makeThinkingSpec("gemini-helium-medium", "Gemini Helium · Medium", 6, 512000, 16384, 1),
+	makeThinkingSpec("gemini-helium-high", "Gemini Helium · High", 6, 512000, 16384, 2),
 	makeThinkingSpec("gemini-neon-low", "Gemini Neon · Low", 3, 512000, 16384, 0),
 	makeThinkingSpec("gemini-neon-medium", "Gemini Neon · Medium", 3, 512000, 16384, 1),
 	makeThinkingSpec("gemini-neon-high", "Gemini Neon · High", 3, 512000, 16384, 2),
@@ -107,7 +107,7 @@ var modelSpecMap = func() map[string]ModelSpec {
 	return m
 }()
 
-// Helium 接替 Hydrogen 后继续使用 Robin FAST 模式 1。
+// Helium 接替 Hydrogen 后使用 Robin 模式类别 6。
 // 兼容名称在解析时归一到正式档位，确保响应、缓存和模型验证记录使用同一个 Helium ID。
 var heliumCompatibilityAliases = map[string]string{
 	"gemini-helium":          "gemini-helium-high",
@@ -1110,7 +1110,7 @@ func derefUint64(p *uint64) uint64 {
 }
 
 // modelModeMatches 判断上游实际解析的模式是否与请求模型兼容。
-// Robin 上游已将 FAST/Helium 的旧模式 1 归一为模式 6，因此 Helium 请求允许收到 6。
+// Helium 的当前模式是 6；同时兼容仍返回旧模式 1 的上游部署。
 func modelModeMatches(spec ModelSpec, observedMode uint64) bool {
 	if spec.ModeCategory < 0 {
 		return true
@@ -1118,7 +1118,7 @@ func modelModeMatches(spec ModelSpec, observedMode uint64) bool {
 	if observedMode == uint64(spec.ModeCategory) {
 		return true
 	}
-	if spec.ModeCategory == 1 && observedMode == 6 {
+	if spec.ModeCategory == 6 && observedMode == 1 {
 		return true
 	}
 	return false
