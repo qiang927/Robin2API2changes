@@ -21,7 +21,7 @@ func buildTestRobinFrameMode(convID, text string, mode uint64) []byte {
 	attr := "Gemini Neon"
 	switch mode {
 	case 1:
-		attr = "Gemini Hydrogen"
+		attr = "Gemini Helium"
 	case 8:
 		attr = "Gemini Carbon"
 	case 6:
@@ -199,19 +199,26 @@ func TestGatewayModelSuffixReachesUpstreamThinkingField(t *testing.T) {
 	env := newGatewayStreamEnv(t)
 	for _, tc := range []struct {
 		model     string
+		wantModel string
 		wantLevel uint64
 		wantMode  uint64
 	}{
-		{model: "gemini-hydrogen-low", wantLevel: 0, wantMode: 1},
-		{model: "gemini-neon-low", wantLevel: 0, wantMode: 3},
-		{model: "gemini-neon-high", wantLevel: 2, wantMode: 3},
-		{model: "gemini-carbon-high", wantLevel: 2, wantMode: 8},
+		{model: "gemini-helium-low", wantModel: "gemini-helium-low", wantLevel: 0, wantMode: 1},
+		{model: "gemini-helium-medium", wantModel: "gemini-helium-medium", wantLevel: 1, wantMode: 1},
+		{model: "gemini-helium-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
+		{model: "gemini-hydrogen-high", wantModel: "gemini-helium-high", wantLevel: 2, wantMode: 1},
+		{model: "gemini-neon-low", wantModel: "gemini-neon-low", wantLevel: 0, wantMode: 3},
+		{model: "gemini-neon-high", wantModel: "gemini-neon-high", wantLevel: 2, wantMode: 3},
+		{model: "gemini-carbon-high", wantModel: "gemini-carbon-high", wantLevel: 2, wantMode: 8},
 	} {
 		resp := env.post(t, "/v1/chat/completions", `{"model":"`+tc.model+`","messages":[{"role":"user","content":"hi"}]}`)
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", tc.model, resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), `"model":"`+tc.wantModel+`"`) {
+			t.Fatalf("%s response model=%s, want %s; body=%s", tc.model, string(body), tc.wantModel, body)
 		}
 		gotLevel, gotMode := decodeTurnFields(t, env.lastBody(t))
 		if gotLevel != tc.wantLevel || gotMode != tc.wantMode {

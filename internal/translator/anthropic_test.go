@@ -79,3 +79,9 @@ func TestAnthropicStreamWriterFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeHaikuMapsToHelium(t *testing.T) {
+	if got := resolveAnthropicModel("claude-3-5-haiku"); got != "gemini-helium-high" {
+		t.Fatalf("expected claude haiku mapped to gemini-helium-high, got %q", got)
+	}
+}

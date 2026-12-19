@@ -65,12 +65,13 @@ func makeThinkingSpec(id, label string, mode, ctxWin, maxOut int, level int) Mod
 }
 
 // ModelCatalog 定义 Robin2API 对外暴露的 10 个模型：
-// Auto + Hydrogen/Neon/Carbon 三档模型各自的 low/medium/high 思考档。
+// Auto + Helium/Neon/Carbon 三档模型各自的 low/medium/high 思考档。
+// Robin 的 FAST 模式类别仍为 1；原 Hydrogen 槽位现由 Helium 承接。
 var ModelCatalog = []ModelSpec{
 	makeModelSpec("gemini-auto", "Gemini Auto", -1, 128000, 8192, false),
-	makeThinkingSpec("gemini-hydrogen-low", "Gemini Hydrogen · Low", 1, 512000, 16384, 0),
-	makeThinkingSpec("gemini-hydrogen-medium", "Gemini Hydrogen · Medium", 1, 512000, 16384, 1),
-	makeThinkingSpec("gemini-hydrogen-high", "Gemini Hydrogen · High", 1, 512000, 16384, 2),
+	makeThinkingSpec("gemini-helium-low", "Gemini Helium · Low", 1, 512000, 16384, 0),
+	makeThinkingSpec("gemini-helium-medium", "Gemini Helium · Medium", 1, 512000, 16384, 1),
+	makeThinkingSpec("gemini-helium-high", "Gemini Helium · High", 1, 512000, 16384, 2),
 	makeThinkingSpec("gemini-neon-low", "Gemini Neon · Low", 3, 512000, 16384, 0),
 	makeThinkingSpec("gemini-neon-medium", "Gemini Neon · Medium", 3, 512000, 16384, 1),
 	makeThinkingSpec("gemini-neon-high", "Gemini Neon · High", 3, 512000, 16384, 2),
@@ -83,7 +84,6 @@ var ModelCatalog = []ModelSpec{
 // 它们不出现在 /v1/models，但请求时仍按原默认思考档（2）执行。
 var legacyModelSpecs = []ModelSpec{
 	makeModelSpec("gemini-neon", "Gemini Neon (legacy)", 3, 512000, 16384, true),
-	makeModelSpec("gemini-hydrogen", "Gemini Hydrogen (legacy)", 1, 512000, 16384, true),
 	makeModelSpec("gemini-flash-lite", "Gemini Flash Lite (legacy)", 6, 128000, 8192, true),
 	makeModelSpec("gemini-carbon", "Gemini Carbon (legacy)", 8, 512000, 16384, true),
 }
@@ -106,10 +106,23 @@ var modelSpecMap = func() map[string]ModelSpec {
 	return m
 }()
 
-// CanonicalModel 去除可选 `models/` 前缀并查找受支持的模型定义。
+// Helium 接替 Hydrogen 后继续使用 Robin FAST 模式 1。
+// 兼容名称在解析时归一到正式档位，确保响应、缓存和模型验证记录使用同一个 Helium ID。
+var heliumCompatibilityAliases = map[string]string{
+	"gemini-helium":          "gemini-helium-high",
+	"gemini-hydrogen":        "gemini-helium-high",
+	"gemini-hydrogen-low":    "gemini-helium-low",
+	"gemini-hydrogen-medium": "gemini-helium-medium",
+	"gemini-hydrogen-high":   "gemini-helium-high",
+}
+
+// CanonicalModel 去除可选 `models/` 前缀，并将 Helium/Hydrogen 兼容名称归一后查找模型定义。
 func CanonicalModel(raw string) (ModelSpec, bool) {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimPrefix(s, "models/")
+	if canonical, ok := heliumCompatibilityAliases[s]; ok {
+		s = canonical
+	}
 	spec, ok := modelSpecMap[s]
 	return spec, ok
 }

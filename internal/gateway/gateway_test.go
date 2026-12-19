@@ -283,10 +283,20 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	if len(liveModelsBody.Data) != 7 {
 		t.Fatalf("expected 7 live models for Pro account (no Carbon), got %d: %+v", len(liveModelsBody.Data), liveModelsBody.Data)
 	}
+	heliumModels := 0
 	for _, m := range liveModelsBody.Data {
+		if strings.HasPrefix(m.ID, "gemini-helium-") {
+			heliumModels++
+		}
+		if strings.HasPrefix(m.ID, "gemini-hydrogen") {
+			t.Fatalf("retired Hydrogen name must not be listed, got %+v", liveModelsBody.Data)
+		}
 		if strings.Contains(m.ID, "carbon") {
 			t.Fatalf("Pro account must not see Carbon models, got %+v", liveModelsBody.Data)
 		}
+	}
+	if heliumModels != 3 {
+		t.Fatalf("expected three Helium thinking variants in /v1/models, got %d: %+v", heliumModels, liveModelsBody.Data)
 	}
 
 	// 4b. Pro account must be rejected when requesting Carbon directly.
@@ -312,7 +322,10 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	// 4c. 测试模型禁用与自定义别名映射
 	rulesResp := adminDo(http.MethodPatch, "/api/console/models/rules", map[string]any{
 		"disabled_models": []string{"gemini-flash-lite"},
-		"model_aliases":   map[string]string{"gpt-4o": "gemini-neon"},
+		"model_aliases": map[string]string{
+			"gpt-4o":          "gemini-neon",
+			"hydrogen-legacy": "gemini-hydrogen-high",
+		},
 	})
 	if rulesResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(rulesResp.Body)
@@ -325,22 +338,26 @@ func TestGatewayEndToEndRoutesAdminAnthropicAndManualOAuth(t *testing.T) {
 	ruledResp, _ := http.DefaultClient.Do(ruledReq)
 	var ruledBody struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			AliasOf string `json:"alias_of"`
 		} `json:"data"`
 	}
 	_ = json.NewDecoder(ruledResp.Body).Decode(&ruledBody)
 	ruledResp.Body.Close()
-	foundAlias, foundDisabled := false, false
+	foundAlias, foundHydrogenAlias, foundDisabled := false, false, false
 	for _, m := range ruledBody.Data {
 		if m.ID == "gpt-4o" {
 			foundAlias = true
+		}
+		if m.ID == "hydrogen-legacy" {
+			foundHydrogenAlias = m.AliasOf == "gemini-helium-high"
 		}
 		if m.ID == "gemini-flash-lite" {
 			foundDisabled = true
 		}
 	}
-	if !foundAlias || foundDisabled {
-		t.Fatalf("model rules mismatch: foundAlias=%v foundDisabled=%v data=%+v", foundAlias, foundDisabled, ruledBody.Data)
+	if !foundAlias || !foundHydrogenAlias || foundDisabled {
+		t.Fatalf("model rules mismatch: foundAlias=%v foundHydrogenAlias=%v foundDisabled=%v data=%+v", foundAlias, foundHydrogenAlias, foundDisabled, ruledBody.Data)
 	}
 
 	disChatReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/chat/completions", strings.NewReader(`{"model":"gemini-flash-lite","messages":[{"role":"user","content":"blocked"}]}`))

@@ -446,9 +446,9 @@ func TestModelCatalogLevelsAndThinkingResolution(t *testing.T) {
 		id    string
 		level int
 	}{
-		{"gemini-hydrogen-low", 0},
-		{"gemini-hydrogen-medium", 1},
-		{"gemini-hydrogen-high", 2},
+		{"gemini-helium-low", 0},
+		{"gemini-helium-medium", 1},
+		{"gemini-helium-high", 2},
 		{"gemini-neon-low", 0},
 		{"gemini-neon-medium", 1},
 		{"gemini-neon-high", 2},
@@ -485,5 +485,35 @@ func TestModelCatalogLevelsAndThinkingResolution(t *testing.T) {
 	lvl, err = ResolveThinkingLevelFor(legacy, nil, "")
 	if err != nil || lvl != 2 {
 		t.Fatalf("legacy model should default to thinking 2, got %d err=%v", lvl, err)
+	}
+}
+
+func TestHydrogenCompatibilityAliasesRouteToHeliumMode(t *testing.T) {
+	cases := []struct {
+		id          string
+		canonicalID string
+		level       int
+	}{
+		{"gemini-helium", "gemini-helium-high", 2},
+		{"gemini-hydrogen", "gemini-helium-high", 2},
+		{"gemini-hydrogen-low", "gemini-helium-low", 0},
+		{"gemini-hydrogen-medium", "gemini-helium-medium", 1},
+		{"gemini-hydrogen-high", "gemini-helium-high", 2},
+	}
+	for _, tc := range cases {
+		spec, ok := CanonicalModel(tc.id)
+		if !ok {
+			t.Fatalf("compatibility model %s missing from canonical map", tc.id)
+		}
+		if spec.ID != tc.canonicalID {
+			t.Fatalf("%s: expected canonical ID %s, got %s", tc.id, tc.canonicalID, spec.ID)
+		}
+		if spec.ModeCategory != 1 {
+			t.Fatalf("%s: expected Robin FAST/Helium mode 1, got %d", tc.id, spec.ModeCategory)
+		}
+		lvl, err := ResolveThinkingLevelFor(spec, nil, "")
+		if err != nil || lvl != tc.level {
+			t.Fatalf("%s: expected thinking %d, got %d err=%v", tc.id, tc.level, lvl, err)
+		}
 	}
 }

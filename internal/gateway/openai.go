@@ -50,7 +50,7 @@ type ActiveModelDetail struct {
 
 // gatewayModelFamily 将带思考档后缀的模型名归并到基础模型。
 func gatewayModelFamily(model string) string {
-	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-hydrogen"} {
+	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-helium", "gemini-hydrogen"} {
 		if model == base || strings.HasPrefix(model, base+"-") {
 			return base
 		}
@@ -138,7 +138,11 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 		if alias == "" || target == "" || disabledSet[alias] {
 			continue
 		}
-		base, ok := activeByID[target]
+		canonicalTarget := target
+		if spec, ok := engine.CanonicalModel(target); ok {
+			canonicalTarget = spec.ID
+		}
+		base, ok := activeByID[canonicalTarget]
 		if !ok {
 			continue
 		}
@@ -151,7 +155,7 @@ func (s *Server) computeActiveModels(includeDisabled bool) []ActiveModelDetail {
 			Reasoning:        base.Reasoning,
 			TierRequirement:  base.TierRequirement,
 			EligibleAccounts: base.EligibleAccounts,
-			AliasOf:          target,
+			AliasOf:          canonicalTarget,
 		})
 	}
 	return out

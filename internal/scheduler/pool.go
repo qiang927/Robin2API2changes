@@ -112,7 +112,7 @@ func (p *AccountPool) SetCapacityCallback(fn func()) {
 
 // modelFamily 将带思考档后缀的模型名归并到基础模型（如 gemini-neon-high → gemini-neon）。
 func modelFamily(model string) string {
-	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-hydrogen"} {
+	for _, base := range []string{"gemini-carbon", "gemini-neon", "gemini-helium", "gemini-hydrogen"} {
 		if model == base || strings.HasPrefix(model, base+"-") {
 			return base
 		}

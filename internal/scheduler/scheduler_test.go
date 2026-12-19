@@ -42,6 +42,9 @@ func TestModelTierRoutingAndDeepProEligibility(t *testing.T) {
 	if !ModelRoutingAllowed(proAcc, "gemini-neon-high") {
 		t.Fatal("pro account must be eligible for gemini-neon")
 	}
+	if !ModelRoutingAllowed(freeAcc, "gemini-helium-high") || !ModelRoutingAllowed(freeAcc, "gemini-hydrogen-high") {
+		t.Fatal("free account must be eligible for Helium and its Hydrogen compatibility aliases")
+	}
 	if !ModelRoutingAllowed(ultraAcc, "gemini-carbon") || !ModelRoutingAllowed(ultraAcc, "gemini-carbon-high") {
 		t.Fatal("ultra account must be eligible for all gemini-carbon variants")
 	}
@@ -57,7 +60,7 @@ func TestAdmissionQueueFIFOAndNonHoLDispatch(t *testing.T) {
 		Email: "pro@example.com", Subject: "sub_pro", Enabled: true, AccessToken: "t1",
 		Subscription: oauth.SubscriptionInfo{Source: "official", RPC: "GetUserStatus", Status: "ok", Tier: "pro"},
 	})
-	// 免费账号仅承接 gemini-hydrogen
+	// 免费账号仅承接 Helium（含 Hydrogen 兼容名）
 	_, _ = st.UpsertAccount(&store.AccountRecord{
 		Email: "free@example.com", Subject: "sub_free", Enabled: true, AccessToken: "t2",
 		Subscription: oauth.SubscriptionInfo{Source: "official", RPC: "GetUserStatus", Status: "ok", Tier: "free"},
@@ -88,12 +91,12 @@ func TestAdmissionQueueFIFOAndNonHoLDispatch(t *testing.T) {
 	}()
 	time.Sleep(40 * time.Millisecond)
 
-	// 此时 gemini-hydrogen 请求不应被排队的 gemini-neon 阻塞，应立即调度到免费账号
-	gFlash, err := q.Acquire(context.Background(), "gemini-hydrogen", "", 100)
+	// 此时 Helium 请求不应被排队的 gemini-neon 阻塞，应立即调度到免费账号
+	gHelium, err := q.Acquire(context.Background(), "gemini-helium-high", "", 100)
 	if err != nil {
-		t.Fatalf("non-HoL gemini-hydrogen should dispatch immediately on free account: %v", err)
+		t.Fatalf("non-HoL gemini-helium-high should dispatch immediately on free account: %v", err)
 	}
-	gFlash.Release()
+	gHelium.Release()
 
 	// 释放 g1 后，排队中的 gemini-neon 请求应被唤醒并获取槽位
 	g1.Release()
