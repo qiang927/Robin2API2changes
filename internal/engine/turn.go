@@ -981,6 +981,18 @@ readLoop:
 	if req.ResponseFormat != nil && len(toolCalls) == 0 {
 		validated, err := toolproto.ValidateStructuredOutput(finalText, req.ResponseFormat)
 		if err != nil {
+			if os.Getenv("ROBIN_DEBUG_STRUCTURED") != "" {
+				preview := []rune(finalText)
+				if len(preview) > 300 {
+					preview = preview[:300]
+				}
+				headLen := len(finalText)
+				if headLen > 96 {
+					headLen = 96
+				}
+				fmt.Fprintf(os.Stderr, "[robin-structured] account=%s model=%s format=%s len=%d utf8_valid=%v preview=%q hex_prefix=%x\n",
+					acc.ID, spec.ID, req.ResponseFormat.Type, len(finalText), utf8.ValidString(finalText), string(preview), finalText[:headLen])
+			}
 			return nil, &TurnError{Code: "ROBIN_STRUCTURED_SCHEMA_BAD", Status: 502, Message: err.Error(), ResponseStarted: responseStarted}
 		}
 		finalText = validated
